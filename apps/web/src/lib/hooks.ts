@@ -23,7 +23,7 @@ import type {
   TopScorer,
 } from '@bleachers/types';
 import type { SportConfig } from '@bleachers/sport-engine';
-import { apiGet, apiPost, API_URL, ApiError } from './api';
+import { apiGet, apiPatch, apiPost, API_URL, ApiError } from './api';
 import { supabase } from './supabase';
 import { useActiveOrgId, useOrgStore } from './org-store';
 
@@ -314,6 +314,31 @@ export function useMatchClock(id: string) {
       qc.invalidateQueries({ queryKey: ['matches', orgId] });
       qc.invalidateQueries({ queryKey: ['match-stats', orgId, id] });
       // Full time is when a result enters its competition's table and top scorers.
+      qc.invalidateQueries({ queryKey: ['standings', orgId] });
+      qc.invalidateQueries({ queryKey: ['top-scorers', orgId] });
+    },
+  });
+}
+
+/**
+ * Files a match under a competition, moves it to another, or (`null`) takes it out.
+ * Both the competition it left and the one it joined change, so their tables, top
+ * scorers and fixture lists are invalidated org-wide rather than tracked by id.
+ */
+export function useSetMatchCompetition(id: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (competitionId: string | null) =>
+      apiPatch<Match>(`/api/matches/${id}`, { competitionId }),
+    onSuccess: (updated) => {
+      // The PATCH returns the bare row, so patch the field in rather than replacing the
+      // detail (teams, lineups) — the picker settles before the refetch lands.
+      qc.setQueryData<MatchDetail>(['match', orgId, id], (old) =>
+        old ? { ...old, competitionId: updated.competitionId } : old,
+      );
+      qc.invalidateQueries({ queryKey: ['match', orgId, id] });
+      qc.invalidateQueries({ queryKey: ['matches', orgId] });
       qc.invalidateQueries({ queryKey: ['standings', orgId] });
       qc.invalidateQueries({ queryKey: ['top-scorers', orgId] });
     },

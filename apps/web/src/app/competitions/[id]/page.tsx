@@ -150,7 +150,7 @@ function CompetitionDetail({ id }: { id: string }) {
         {matches && matches.length === 0 && (
           <EmptyState
             title="No matches yet"
-            hint="Matches join a competition when you pick it while creating them."
+            hint="Pick this competition when you create a match, or from an existing match's page."
           />
         )}
       </div>

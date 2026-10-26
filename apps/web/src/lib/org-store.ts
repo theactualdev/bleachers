@@ -33,3 +33,7 @@ export const useOrgStore = create<OrgState>()(
 );
 
 export const useActiveOrgId = () => useOrgStore((s) => s.activeOrgId);
+
+/** The caller's role in the active org, or null before `/api/me` has landed. */
+export const useActiveRole = () =>
+  useOrgStore((s) => s.memberships.find((m) => m.orgId === s.activeOrgId)?.role ?? null);

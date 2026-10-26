@@ -4,19 +4,28 @@ import { use } from 'react';
 import Link from 'next/link';
 import { Download, Play, Share2 } from 'lucide-react';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
-import type { TeamColors } from '@bleachers/types';
+import type { Sport, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
-import { useCompetition, useMatch, useMatchStats, usePlayers } from '@/lib/hooks';
+import {
+  useCompetition,
+  useCompetitions,
+  useMatch,
+  useMatchStats,
+  usePlayers,
+  useSetMatchCompetition,
+} from '@/lib/hooks';
 import { Scoreboard } from '@/components/scoring/scoreboard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/misc';
+import { Select } from '@/components/ui/select';
 import { StatGrid } from '@/components/stat-grid';
 import { Lineups } from '@/components/lineups';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { QueryErrorState } from '@/components/ui/query-error';
-import { API_URL } from '@/lib/api';
+import { API_URL, ApiError } from '@/lib/api';
+import { useActiveRole } from '@/lib/org-store';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { formatClock, formatMinute } from '@/lib/utils';
 
@@ -31,6 +40,8 @@ function MatchDetail({ id }: { id: string }) {
   // The hook is enabled-guarded on a falsy id, so an unlinked match makes no request.
   const { data: competition } = useCompetition(match?.competitionId ?? '');
   const now = useNow(match?.status === 'LIVE');
+  const role = useActiveRole();
+  const canEdit = role === 'SCORER' || role === 'OWNER';
 
   if (isError && !match) {
     return (
@@ -134,6 +145,10 @@ function MatchDetail({ id }: { id: string }) {
           </a>
         </div>
 
+        {canEdit && (
+          <CompetitionField matchId={id} sport={match.sport} competitionId={match.competitionId} />
+        )}
+
         {match.lineups.length > 0 && (
           <Card>
             <CardContent className="pt-5">
@@ -220,6 +235,57 @@ function MatchDetail({ id }: { id: string }) {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Files the match under a competition after the fact, moves it to another, or takes it
+ * out — how a match made before its league existed gets into the table. Same-sport
+ * competitions only; the API refuses the rest. Not wrapped in a Card: the card clips
+ * overflow, which would cut the dropdown off.
+ */
+function CompetitionField({
+  matchId,
+  sport,
+  competitionId,
+}: {
+  matchId: string;
+  sport: Sport;
+  competitionId: string | null;
+}) {
+  const { data: competitions } = useCompetitions();
+  const setCompetition = useSetMatchCompetition(matchId);
+
+  // Wait for the list, so a linked match never flashes the placeholder instead of its name.
+  if (!competitions) return null;
+  const eligible = competitions.filter((c) => c.sport === sport);
+  // Nothing to file it under and nothing to take it out of.
+  if (eligible.length === 0 && !competitionId) return null;
+
+  const current = competitionId ?? '';
+  return (
+    <div>
+      <p className="text-eyebrow text-ink-3 mb-2">Competition</p>
+      <Select
+        aria-label="Competition"
+        value={current}
+        disabled={setCompetition.isPending}
+        onChange={(next) => {
+          if (next !== current) setCompetition.mutate(next || null);
+        }}
+        options={[
+          { value: '', label: 'None' },
+          ...eligible.map((c) => ({ value: c.id, label: c.name })),
+        ]}
+      />
+      {setCompetition.isError && (
+        <p className="text-negative mt-2 text-sm">
+          {setCompetition.error instanceof ApiError
+            ? setCompetition.error.message
+            : 'Could not change the competition — try again'}
+        </p>
+      )}
+    </div>
   );
 }
 
