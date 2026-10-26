@@ -1,5 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { ClockActionRequest, CreateMatchInput, UpdateMatchInput } from '@bleachers/types';
+import type {
+  ClockActionRequest,
+  CreateMatchInput,
+  Sport,
+  UpdateMatchInput,
+} from '@bleachers/types';
 import {
   applyClockAction,
   ClockTransitionError,
@@ -28,18 +33,22 @@ export class MatchesService {
   }
 
   /**
-   * A match may only be filed under a competition in its own org. Nothing in the schema
-   * enforces this — `competitionId` is a bare nullable FK — so without this check one org
-   * could push fixtures into another org's league table.
+   * A match may only be filed under a competition in its own org, and of its own sport.
+   * Nothing in the schema enforces either — `competitionId` is a bare nullable FK — so
+   * without this check one org could push fixtures into another org's league table, and a
+   * basketball result could land in a football table.
    */
-  private async assertCompetitionInOrg(competitionId: string | null, orgId: string) {
+  private async assertCompetitionFits(competitionId: string | null, orgId: string, sport: Sport) {
     if (!competitionId) return;
     const competition = await this.prisma.competition.findUnique({
       where: { id: competitionId },
-      select: { organizationId: true },
+      select: { organizationId: true, sport: true },
     });
     if (!competition || competition.organizationId !== orgId) {
       throw new BadRequestException('Competition must belong to the active organization');
+    }
+    if (competition.sport !== sport) {
+      throw new BadRequestException('Competition must be for the same sport as the match');
     }
   }
 
@@ -100,7 +109,7 @@ export class MatchesService {
       throw new BadRequestException('Both teams must match the selected sport');
     }
 
-    await this.assertCompetitionInOrg(input.competitionId ?? null, orgId);
+    await this.assertCompetitionFits(input.competitionId ?? null, orgId, input.sport);
 
     const lineupPlayerIds = [
       ...new Set([...input.homeLineup, ...input.awayLineup].map((l) => l.playerId)),
@@ -159,10 +168,18 @@ export class MatchesService {
   }
 
   async update(userId: string, id: string, input: UpdateMatchInput) {
-    const orgId = await this.orgOf(id);
-    await this.members.assertMember(userId, orgId, 'SCORER');
+    const existing = await this.prisma.match.findUnique({
+      where: { id },
+      select: { organizationId: true, sport: true },
+    });
+    if (!existing) throw new NotFoundException('Match not found');
+    await this.members.assertMember(userId, existing.organizationId, 'SCORER');
     if (input.competitionId !== undefined) {
-      await this.assertCompetitionInOrg(input.competitionId, orgId);
+      await this.assertCompetitionFits(
+        input.competitionId,
+        existing.organizationId,
+        existing.sport,
+      );
     }
     const match = await this.prisma.match.update({
       where: { id },
