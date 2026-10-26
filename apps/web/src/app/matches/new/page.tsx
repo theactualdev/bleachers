@@ -4,16 +4,21 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { ChevronRight, Play, Plus, X, Zap } from 'lucide-react';
-import type { LineupSelection, Team } from '@bleachers/types';
+import type { LineupSelection, Sport, Team } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
 import { TeamRegistrationForm } from '@/components/team-registration-form';
-import { useCreateMatch, useRoster, useTeams } from '@/lib/hooks';
+import { useCompetitions, useCreateMatch, useRoster, useTeams } from '@/lib/hooks';
+import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton, Spinner } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
+import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+
+/** Only football has a scoring engine so far, so every match made here is football. */
+const SPORT: Sport = 'FOOTBALL';
 
 function CreateMatchFlow() {
   const router = useRouter();
@@ -24,6 +29,8 @@ function CreateMatchFlow() {
   const [homeTeamId, setHome] = useState('');
   const [awayTeamId, setAway] = useState('');
   const [tier, setTier] = useState<'BASIC' | 'ADVANCED'>('BASIC');
+  // '' is "no competition" — the default, and what the picker's None option sets.
+  const [competitionId, setCompetitionId] = useState('');
   const [homeOut, setHomeOut] = useState<Set<string>>(new Set());
   const [awayOut, setAwayOut] = useState<Set<string>>(new Set());
 
@@ -49,10 +56,11 @@ function CreateMatchFlow() {
 
   async function start(startNow: boolean) {
     const match = await create.mutateAsync({
-      sport: 'FOOTBALL',
+      sport: SPORT,
       homeTeamId,
       awayTeamId,
       statTier: tier,
+      competitionId: competitionId || undefined,
       startNow,
       homeLineup,
       awayLineup,
@@ -150,6 +158,7 @@ function CreateMatchFlow() {
             animate={{ opacity: 1, x: 0 }}
             className="space-y-4"
           >
+            <CompetitionPicker value={competitionId} onChange={setCompetitionId} />
             <div>
               <p className="text-eyebrow text-ink-3 mb-2">Stat detail</p>
               <div className="grid grid-cols-2 gap-2">
@@ -167,6 +176,13 @@ function CreateMatchFlow() {
                 />
               </div>
             </div>
+            {create.isError && (
+              <p className="text-negative text-sm">
+                {create.error instanceof ApiError
+                  ? create.error.message
+                  : 'Could not create this match — try again'}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-2 pt-2">
               <Button size="lg" disabled={create.isPending} onClick={() => start(true)}>
                 {create.isPending ? <Spinner /> : <Play className="h-5 w-5" />} Start match now
@@ -300,6 +316,32 @@ function TeamPicker({
             </button>
           ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Optional: file the match under one of the org's competitions so its result lands in
+ * that table. Only competitions of the match's sport are offered — the API refuses the
+ * rest. Renders nothing when there is nothing to pick, keeping the quick path quick.
+ */
+function CompetitionPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const { data: competitions } = useCompetitions();
+  const eligible = (competitions ?? []).filter((c) => c.sport === SPORT);
+  if (eligible.length === 0) return null;
+
+  return (
+    <div>
+      <p className="text-eyebrow text-ink-3 mb-2">Competition</p>
+      <Select
+        aria-label="Competition"
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: '', label: 'None' },
+          ...eligible.map((c) => ({ value: c.id, label: c.name })),
+        ]}
+      />
     </div>
   );
 }
