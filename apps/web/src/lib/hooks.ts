@@ -313,6 +313,9 @@ export function useMatchClock(id: string) {
       qc.invalidateQueries({ queryKey: ['match', orgId, id] });
       qc.invalidateQueries({ queryKey: ['matches', orgId] });
       qc.invalidateQueries({ queryKey: ['match-stats', orgId, id] });
+      // Full time is when a result enters its competition's table and top scorers.
+      qc.invalidateQueries({ queryKey: ['standings', orgId] });
+      qc.invalidateQueries({ queryKey: ['top-scorers', orgId] });
     },
   });
 }
