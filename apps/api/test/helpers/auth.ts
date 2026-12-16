@@ -50,10 +50,11 @@ export async function createTestUser(): Promise<string> {
 }
 
 /**
- * Best-effort cleanup: the hosted admin deleteUser endpoint has shown sustained
- * outages that would otherwise fail whole suites from `afterAll` even when every
- * test passed. Assertions live in tests; orphaned `*@bleachers.test` users are
- * hygiene, swept by `scripts/cleanup-test-users.ts` — so never throw from here.
+ * Best-effort cleanup. deleteUser fails for any test user that created data:
+ * team, player, match, competition and event reference profiles with RESTRICT.
+ * That failure was once mistaken for a platform outage. Assertions live in
+ * tests; leftover `*@bleachers.test` users and their orgs are hygiene, removed
+ * by `scripts/purge-test-data.ts` after each CI run — so never throw from here.
  */
 export async function deleteTestUser(id: string): Promise<void> {
   if (!id) return;
@@ -64,7 +65,7 @@ export async function deleteTestUser(id: string): Promise<void> {
     });
   } catch (e) {
     console.warn(
-      `deleteTestUser: could not delete ${id} (platform issue?) — leaving for the cleanup sweep.`,
+      `deleteTestUser: could not delete ${id} (it likely created data) — leaving it for purge-test-data.`,
       e instanceof Error ? e.message : e,
     );
   }

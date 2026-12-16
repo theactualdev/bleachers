@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROD_PROJECT_REF, isProductionProject } from '../scripts/lib/guards.js';
+import { PROD_PROJECT_REF, isProductionProject, parsePurgeArgs } from '../scripts/lib/guards.js';
 
 const OTHER_REF = 'abcdefghijklmnopqrst';
 const pooler = (ref: string) =>
@@ -26,5 +26,37 @@ describe('isProductionProject', () => {
 
   it('pins the production ref', () => {
     expect(PROD_PROJECT_REF).toBe('gxeanzjjbmfxsvzoxtak');
+  });
+});
+
+describe('parsePurgeArgs', () => {
+  it('defaults to a dry run of users older than an hour, refusing production', () => {
+    expect(parsePurgeArgs([])).toEqual({
+      apply: false,
+      olderThanMinutes: 60,
+      allowProduction: false,
+    });
+  });
+
+  it('reads every flag', () => {
+    expect(parsePurgeArgs(['--apply', '--older-than-minutes=0', '--allow-production'])).toEqual({
+      apply: true,
+      olderThanMinutes: 0,
+      allowProduction: true,
+    });
+  });
+
+  it('rejects a negative age', () => {
+    expect(() => parsePurgeArgs(['--older-than-minutes=-5'])).toThrow();
+  });
+
+  it('rejects an age that is not a whole number', () => {
+    expect(() => parsePurgeArgs(['--older-than-minutes=abc'])).toThrow();
+    expect(() => parsePurgeArgs(['--older-than-minutes=1.5'])).toThrow();
+    expect(() => parsePurgeArgs(['--older-than-minutes='])).toThrow();
+  });
+
+  it('rejects a flag it does not know, so a typo never runs a purge with defaults', () => {
+    expect(() => parsePurgeArgs(['--aply'])).toThrow();
   });
 });

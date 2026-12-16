@@ -32,8 +32,10 @@ export default async function globalTeardown() {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // Best-effort: a platform-side deleteUser outage must not fail a green e2e run.
-  // Orphaned *@bleachers.test users are swept by apps/api/scripts/cleanup-test-users.ts.
+  // Best-effort: deleteUser fails for a test user that created data (team, player,
+  // match, competition and event reference profiles with RESTRICT), and that must
+  // not fail a green e2e run. apps/api/scripts/purge-test-data.ts removes leftover
+  // *@bleachers.test users and their orgs after each CI run.
   try {
     await withRetry(async () => {
       const { error } = await admin.auth.admin.deleteUser(id);
@@ -41,7 +43,7 @@ export default async function globalTeardown() {
     });
   } catch (e) {
     console.warn(
-      `e2e teardown: could not delete test user ${id} — leaving for the cleanup sweep.`,
+      `e2e teardown: could not delete test user ${id} — leaving it for purge-test-data.`,
       e instanceof Error ? e.message : e,
     );
   } finally {
