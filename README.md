@@ -40,12 +40,12 @@ docs/             Architecture decision records & assumptions
 ## Quick start
 
 1. `pnpm install`
-2. Create a Supabase project and populate `apps/api/.env` and `apps/web/.env` (see `.env.example` and `apps/web/.env.example`).
-3. `pnpm db:migrate` — apply schema to Supabase
+2. Populate `apps/api/.env` and `apps/web/.env` (see `.env.example` and `apps/web/.env.example`) with the **`bleachers-test`** Supabase project. Local development and CI never use the production project; production's keys belong only in Railway and Vercel.
+3. `pnpm db:migrate` — apply schema to the test project
 4. `pnpm db:seed` — demo teams, players, a live match (owned by the seed user)
 5. `pnpm dev` — api on :4000, web on :3000
 
-Sign in at http://localhost:3000 with a magic link (emailed via the SMTP you configured in Supabase). `docker-compose.yml` remains as an optional local-Postgres fallback (`pnpm db:up`).
+Sign in at http://localhost:3000: ask for a code, then print it with `pnpm --filter @bleachers/api exec tsx scripts/dev-sign-in-code.ts <email>` instead of waiting for an email. The helper refuses to run against production. `docker-compose.yml` remains as an optional local-Postgres fallback (`pnpm db:up`).
 
 ## Common scripts
 
