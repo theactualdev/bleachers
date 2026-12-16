@@ -1,13 +1,14 @@
 name: CI
 
-# Runs against the hosted Supabase dev project. Required repository secrets:
-#   DATABASE_URL / DIRECT_URL      — Supabase session-pooler connection strings
-#   SUPABASE_URL                   — https://<ref>.supabase.co
-#   SUPABASE_SERVICE_ROLE_KEY      — sb_secret_... (admin API: migrations aside, used by seed/tests)
-#   NEXT_PUBLIC_SUPABASE_URL       — same project URL (web build/runtime)
-#   NEXT_PUBLIC_SUPABASE_ANON_KEY  — sb_publishable_... (web build/runtime)
-# Integration tests create and delete their own auth users and domain rows, so
-# runs are safe against the shared dev database.
+# Runs against the `bleachers-test` Supabase project, never production. Required
+# repository secrets:
+#   TEST_DATABASE_URL / TEST_DIRECT_URL — test-project session-pooler strings (:5432)
+#   TEST_SUPABASE_URL                   — https://<test-ref>.supabase.co (API and web)
+#   TEST_SUPABASE_SERVICE_ROLE_KEY      — sb_secret_... (admin API, used by seed/tests)
+#   TEST_SUPABASE_ANON_KEY              — sb_publishable_... (web build/runtime)
+# Tests clean up after themselves where they can. Test users that created data
+# can't be deleted by deleteUser (RESTRICT foreign keys), so the e2e job ends by
+# purging test data more than an hour old with scripts/purge-test-data.ts.
 
 on:
   push:
@@ -20,12 +21,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DATABASE_URL: ${{ secrets.DATABASE_URL }}
-  DIRECT_URL: ${{ secrets.DIRECT_URL }}
-  SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-  NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+  DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+  DIRECT_URL: ${{ secrets.TEST_DIRECT_URL }}
+  SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+  NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.TEST_SUPABASE_ANON_KEY }}
   NEXT_PUBLIC_API_URL: http://localhost:4000
   WEB_ORIGIN: http://localhost:3000
 
@@ -92,3 +93,10 @@ jobs:
           echo "API failed to start" >&2; exit 1
 
       - run: pnpm test:e2e
+
+      # Test users that created data can't be removed by deleteUser, so purge
+      # what earlier runs left. Only users over an hour old: a run in progress
+      # elsewhere keeps its own. The script refuses a production URL.
+      - name: Purge old test data
+        if: always()
+        run: pnpm --filter @bleachers/api exec tsx scripts/purge-test-data.ts --apply

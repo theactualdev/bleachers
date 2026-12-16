@@ -3,7 +3,8 @@ name: Keep-alive
 # Supabase's free tier pauses a project after a week without activity, and the
 # Railway API sleeps when idle, so one quiet pre-launch week was enough to take
 # production down (2026-09-15 until the next push on 2026-10-25). Once a day this
-# touches the database directly, then the live API, and fails if either is
+# touches production's database directly, then the test project's database
+# (CI's, which pauses just the same), then the live API, and fails if any is
 # unreachable: GitHub emails a failed scheduled run to whoever last edited the
 # cron line, so this doubles as the outage alert we didn't have.
 #
@@ -30,15 +31,25 @@ jobs:
       # params (pgbouncer=, connection_limit=), so those are stripped. Tables
       # are the @@map names in schema.prisma, not the model names. The result
       # is discarded: run logs on a public repo are public.
-      - name: Query the database
+      - name: Query the production database
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: |
           psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -tAc 'select count(*) from public.match' > /dev/null
-          echo "database reachable"
+          echo "production database reachable"
+
+      # The bleachers-test project CI runs against. Nothing else wakes it in a
+      # week without pushes, and a paused project fails the next CI run.
+      - name: Query the test database
+        if: always()
+        env:
+          DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+        run: |
+          psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -tAc 'select count(*) from public.match' > /dev/null
+          echo "test database reachable"
 
       # Wakes the sleeping API and exercises API -> Postgres end to end. Runs
-      # even if the step above failed, so one run reports on both.
+      # even if a step above failed, so one run reports on all three.
       - name: Hit the live API
         if: always()
         run: |
