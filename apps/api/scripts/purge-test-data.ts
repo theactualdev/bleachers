@@ -13,134 +13,30 @@
  * `admin.deleteUser` alone can never remove a test user that created data:
  * team, player, match, competition and event reference profiles with RESTRICT.
  * So this deletes the targets' org data first, children before parents, then
- * the auth users (profiles cascade), all in one transaction. A target user who
- * created rows in an org that is kept blocks the run: it reports them and
- * deletes nothing rather than widening the delete.
+ * the auth users (profiles cascade), all in one transaction. If that would
+ * delete, blank or trip over any row in an org that is kept, the run reports
+ * what and deletes nothing rather than widening the delete.
  */
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { isProductionProject, parsePurgeArgs, type PurgeArgs } from './lib/guards.js';
+import { countTargetRows, findBlockers, findTargets, purge, toCount } from './lib/purge.js';
 
 const USAGE =
   'Usage: tsx scripts/purge-test-data.ts [--apply] [--older-than-minutes=N] [--allow-production]';
 
-type Ids = string[];
+const BLOCKER_LABELS: Record<keyof Awaited<ReturnType<typeof findBlockers>>, string> = {
+  createdByTarget: 'rows a target user created',
+  voidedByTarget: 'events a target user voided',
+  eventsNamingPurgedPlayer: 'events naming a purged player',
+  rosterEntriesNamingPurgedPlayer: 'roster entries naming a purged player',
+  lineupsNamingPurgedPlayer: 'lineup entries naming a purged player',
+  matchesInPurgedCompetition: 'matches in a purged competition',
+  matchesAgainstPurgedTeam: 'matches against a purged team',
+};
 
-/** `count(*)` comes back as a bigint; every query here aliases it `n`. */
-const toCount = (rows: { n: bigint | number }[]): number => Number(rows[0]?.n ?? 0);
-
-async function findTargets(prisma: PrismaClient, olderThanMinutes: number) {
-  const users = await prisma.$queryRaw<{ id: string }[]>`
-    select id::text from auth.users
-    where lower(email) like '%@bleachers.test'
-      and created_at < now() - make_interval(mins => ${olderThanMinutes}::int)`;
-  const userIds: Ids = users.map((u) => u.id);
-
-  // An org is a target when no member is a kept user. Memberless orgs carry
-  // no user age, so they get the same window by their own createdAt.
-  const orgs = await prisma.$queryRaw<{ id: string; memberless: boolean; byKeptUser: boolean }[]>`
-    select o.id::text,
-           not exists (select 1 from org_membership m where m."orgId" = o.id) as memberless,
-           exists (
-             select 1 from auth.users u
-             where u.id = o."createdById" and u.id <> all(${userIds}::uuid[])
-           ) as "byKeptUser"
-    from organization o
-    where not exists (
-      select 1 from org_membership m
-      where m."orgId" = o.id and m."userId" <> all(${userIds}::uuid[])
-    )
-    and (
-      exists (select 1 from org_membership m where m."orgId" = o.id)
-      or o."createdAt" < now() - make_interval(mins => ${olderThanMinutes}::int)
-    )`;
-  return { userIds, orgs };
-}
-
-async function report(prisma: PrismaClient, userIds: Ids, orgIds: Ids) {
-  const inOrgs = orgIds;
-  const counts = {
-    event: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from event e join match m on m.id = e."matchId"
-      where m."organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    match_lineup: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from match_lineup l join match m on m.id = l."matchId"
-      where m."organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    match: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from match where "organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    roster_entry: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from roster_entry r join team t on t.id = r."teamId"
-      where t."organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    player: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from player where "organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    team: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from team where "organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    competition: toCount(
-      await prisma.$queryRaw`
-      select count(*) as n from competition where "organizationId" = any(${inOrgs}::uuid[])`,
-    ),
-    organization: orgIds.length,
-    'auth.users': userIds.length,
-  };
-
-  // Rows a target user created in a kept org. Deleting the user would hit RESTRICT.
-  const blocking = toCount(
-    await prisma.$queryRaw`
-    select (
-      (select count(*) from team where "createdById" = any(${userIds}::uuid[]) and "organizationId" <> all(${inOrgs}::uuid[]))
-      + (select count(*) from player where "createdById" = any(${userIds}::uuid[]) and "organizationId" <> all(${inOrgs}::uuid[]))
-      + (select count(*) from match where "createdById" = any(${userIds}::uuid[]) and "organizationId" <> all(${inOrgs}::uuid[]))
-      + (select count(*) from competition where "createdById" = any(${userIds}::uuid[]) and "organizationId" <> all(${inOrgs}::uuid[]))
-      + (select count(*) from event e join match m on m.id = e."matchId"
-         where e."recordedById" = any(${userIds}::uuid[]) and m."organizationId" <> all(${inOrgs}::uuid[]))
-    ) as n`,
-  );
-
-  return { counts, blocking };
-}
-
-async function purge(prisma: PrismaClient, userIds: Ids, orgIds: Ids) {
-  return prisma.$transaction(
-    async (tx) => ({
-      event: await tx.$executeRaw`
-        delete from event where "matchId" in
-          (select id from match where "organizationId" = any(${orgIds}::uuid[]))`,
-      match_lineup: await tx.$executeRaw`
-        delete from match_lineup where "matchId" in
-          (select id from match where "organizationId" = any(${orgIds}::uuid[]))`,
-      match: await tx.$executeRaw`
-        delete from match where "organizationId" = any(${orgIds}::uuid[])`,
-      roster_entry: await tx.$executeRaw`
-        delete from roster_entry where "teamId" in
-          (select id from team where "organizationId" = any(${orgIds}::uuid[]))`,
-      player: await tx.$executeRaw`
-        delete from player where "organizationId" = any(${orgIds}::uuid[])`,
-      team: await tx.$executeRaw`
-        delete from team where "organizationId" = any(${orgIds}::uuid[])`,
-      competition: await tx.$executeRaw`
-        delete from competition where "organizationId" = any(${orgIds}::uuid[])`,
-      // Memberships and invites cascade with their org.
-      organization: await tx.$executeRaw`
-        delete from organization where id = any(${orgIds}::uuid[])`,
-      // Profiles cascade with their auth user.
-      'auth.users': await tx.$executeRaw`
-        delete from auth.users where id = any(${userIds}::uuid[])`,
-    }),
-    { timeout: 120_000, maxWait: 20_000 },
-  );
-}
+/** How far the run got, so a failure reports what it did and didn't change. */
+let stage: 'reading' | 'deleting' | 'deleted' = 'reading';
 
 function printCounts(heading: string, counts: Record<string, number>) {
   console.log(heading);
@@ -196,20 +92,25 @@ async function main(): Promise<void> {
         `${memberless.filter((o) => o.byKeptUser).length} of those created by a kept user)`,
     );
 
-    const { counts, blocking } = await report(prisma, userIds, orgIds);
-    printCounts(args.apply ? 'Deleting:' : 'Would delete:', counts);
+    printCounts('Would delete:', await countTargetRows(prisma, userIds, orgIds));
 
-    if (blocking > 0) {
-      console.error(
-        `Blocked: target users created ${blocking} rows in orgs that are kept. ` +
-          'Deleting them would hit a RESTRICT foreign key, so nothing was deleted.',
-      );
+    const blockers = Object.entries(await findBlockers(prisma, userIds, orgIds)).filter(
+      ([, n]) => n > 0,
+    );
+    if (blockers.length > 0) {
+      console.error('Blocked: the purge would change these rows in orgs that are kept:');
+      for (const [key, n] of blockers) {
+        console.error(`  ${BLOCKER_LABELS[key as keyof typeof BLOCKER_LABELS].padEnd(38)} ${n}`);
+      }
+      console.error('Nothing was deleted.');
       process.exitCode = 1;
       return;
     }
     if (!args.apply) return;
 
+    stage = 'deleting';
     const deleted = await purge(prisma, userIds, orgIds);
+    stage = 'deleted';
     printCounts('Deleted:', deleted);
   } finally {
     await prisma.$disconnect();
@@ -217,8 +118,18 @@ async function main(): Promise<void> {
 }
 
 main().catch((e: unknown) => {
-  // The deletes run in one transaction, so a failure anywhere leaves everything in place.
-  console.error('Purge failed; nothing was deleted.');
+  if (stage === 'reading') {
+    console.error('Purge failed before deleting anything.');
+  } else if (stage === 'deleting') {
+    // One transaction: an error rolls it all back, unless the commit itself
+    // went through and only its acknowledgement was lost.
+    console.error(
+      'Purge failed during the delete. It runs as one transaction, so it should have rolled back; ' +
+        'run the dry run again to confirm.',
+    );
+  } else {
+    console.error('The delete went through, then something failed afterwards.');
+  }
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);
 });
