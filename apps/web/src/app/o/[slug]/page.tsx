@@ -21,6 +21,8 @@ interface PublicMatchRow {
   scheduledAt: string;
   homeTeam: PublicTeam;
   awayTeam: PublicTeam;
+  homeScore: number;
+  awayScore: number;
 }
 
 interface PublicOrgProfile {
@@ -118,7 +120,8 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
         ) : (
           <div className="space-y-2">
             {recentMatches.map((m) => {
-              const live = m.status === 'LIVE';
+              // Paused is still in play (half-time, a stoppage): it reads as live, labelled so.
+              const live = m.status === 'LIVE' || m.status === 'PAUSED';
               return (
                 <Link key={m.id} href={`/m/${m.id}`}>
                   <div className="glass rim ease-spring flex items-center gap-3 rounded-xl p-3 transition-all duration-200 active:scale-[0.99]">
@@ -127,7 +130,14 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
                       <span className="text-ink-1 truncate text-sm font-medium">
                         {m.homeTeam.name}
                       </span>
-                      <span className="text-ink-3 shrink-0 text-xs">vs</span>
+                      <span
+                        className="font-display tabnums text-ink-1 shrink-0 text-lg leading-none"
+                        aria-label={`${m.homeScore}–${m.awayScore}`}
+                      >
+                        {m.homeScore}
+                        <span className="text-ink-3 mx-1">–</span>
+                        {m.awayScore}
+                      </span>
                       <span className="text-ink-1 truncate text-sm font-medium">
                         {m.awayTeam.name}
                       </span>
@@ -135,7 +145,7 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
                     </div>
                     <Badge variant={live ? 'live' : 'muted'} className="shrink-0">
                       {live && <LiveDot />}
-                      {m.status}
+                      {m.status === 'PAUSED' ? 'Paused' : live ? 'Live' : 'FT'}
                     </Badge>
                   </div>
                 </Link>

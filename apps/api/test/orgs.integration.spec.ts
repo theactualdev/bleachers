@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -24,7 +25,12 @@ describe('Organizations (integration)', () => {
   });
 
   afterAll(async () => {
-    if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } });
+    if (orgId) {
+      // Teams and matches don't cascade with their org; clear them first.
+      await prisma.match.deleteMany({ where: { organizationId: orgId } });
+      await prisma.team.deleteMany({ where: { organizationId: orgId } });
+      await prisma.organization.deleteMany({ where: { id: orgId } });
+    }
     await prisma.$disconnect();
     await deleteTestUser(ownerId);
     await deleteTestUser(joinerId);
@@ -76,5 +82,71 @@ describe('Organizations (integration)', () => {
     const profile = await orgs.publicProfile(org.slug);
     expect(profile.org.name).toBe('Test League');
     expect(Array.isArray(profile.teams)).toBe(true);
+  });
+
+  it('public profile gives each recent match its score, leaving voided goals out', async () => {
+    const team = (name: string) =>
+      prisma.team.create({
+        data: {
+          name,
+          colors: { primary: '#111111' },
+          sport: 'FOOTBALL',
+          organizationId: orgId,
+          createdById: ownerId,
+        },
+      });
+    const home = await team('Public Home');
+    const away = await team('Public Away');
+    const match = await prisma.match.create({
+      data: {
+        sport: 'FOOTBALL',
+        homeTeamId: home.id,
+        awayTeamId: away.id,
+        scheduledAt: new Date(),
+        status: 'COMPLETED',
+        organizationId: orgId,
+        createdById: ownerId,
+      },
+    });
+    const goal = (side: 'HOME' | 'AWAY', voided = false) => ({
+      id: randomUUID(),
+      matchId: match.id,
+      type: 'goal',
+      side,
+      period: 1,
+      recordedById: ownerId,
+      voided,
+    });
+    await prisma.event.createMany({
+      data: [goal('HOME'), goal('HOME'), goal('AWAY'), goal('AWAY', true)],
+    });
+
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    const profile = await orgs.publicProfile(org.slug);
+    const recent = profile.recentMatches.find((m) => m.id === match.id);
+    expect(recent?.homeScore).toBe(2);
+    expect(recent?.awayScore).toBe(1);
+  });
+
+  it('public profile keeps a paused match (half-time) in its recent matches', async () => {
+    const [home, away] = await prisma.team.findMany({
+      where: { organizationId: orgId },
+      orderBy: { name: 'asc' },
+      take: 2,
+    });
+    const paused = await prisma.match.create({
+      data: {
+        sport: 'FOOTBALL',
+        homeTeamId: home!.id,
+        awayTeamId: away!.id,
+        scheduledAt: new Date(),
+        status: 'PAUSED',
+        organizationId: orgId,
+        createdById: ownerId,
+      },
+    });
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    const profile = await orgs.publicProfile(org.slug);
+    expect(profile.recentMatches.map((m) => m.id)).toContain(paused.id);
   });
 });

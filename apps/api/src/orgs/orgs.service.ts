@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { CreateOrgInput, OrgRole, UpdateOrgInput } from '@bleachers/types';
+import { getSportConfig, reduceMatch } from '@bleachers/sport-engine';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toEvent } from '../common/serialize.js';
 import { MembershipService } from './membership.service.js';
 import { makeSlug } from './slug.js';
 
@@ -166,11 +168,16 @@ export class OrgsService {
       where: { organizationId: org.id },
       orderBy: { name: 'asc' },
     });
-    const recentMatches = await this.prisma.match.findMany({
-      where: { organizationId: org.id, status: { in: ['LIVE', 'COMPLETED'] } },
+    const matches = await this.prisma.match.findMany({
+      where: { organizationId: org.id, status: { in: ['LIVE', 'PAUSED', 'COMPLETED'] } },
       orderBy: { scheduledAt: 'desc' },
       take: 20,
-      include: { homeTeam: true, awayTeam: true },
+      include: { homeTeam: true, awayTeam: true, events: { where: { voided: false } } },
+    });
+    // Scores aren't stored; they're folded from each match's events, as everywhere else.
+    const recentMatches = matches.map(({ events, ...m }) => {
+      const stats = reduceMatch(getSportConfig(m.sport), m.id, events.map(toEvent), m.statTier);
+      return { ...m, homeScore: stats.score[0], awayScore: stats.score[1] };
     });
     return { org: { name: org.name, slug: org.slug, logo: org.logo }, teams, recentMatches };
   }
