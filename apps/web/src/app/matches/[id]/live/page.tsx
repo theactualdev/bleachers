@@ -15,6 +15,8 @@ import {
 import type { MatchEvent, MatchSide, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { useMatch, useMatchClock, usePlayers } from '@/lib/hooks';
+import { useActiveRole } from '@/lib/org-store';
+import { canEditAs } from '@/lib/roles';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { useLiveScoring } from '@/lib/scoring';
 import { Scoreboard } from '@/components/scoring/scoreboard';
@@ -49,9 +51,16 @@ function LiveScoring({ id }: { id: string }) {
    * record/undo. It has to be checked here too: taps reach the server through the offline batch
    * endpoint, which stays status-exempt by design (late syncs are legitimate), so nothing else
    * would stop a tap after full time.
+   *
+   * And only for the club's scorers: a viewer can follow along here, but the server refuses their
+   * taps, which would otherwise sit in the offline queue for good.
    */
   const status = match?.status ?? 'SCHEDULED';
-  const canScore = canRecordInteractive(status);
+  const role = useActiveRole();
+  const canEdit = canEditAs(role);
+  const canScore = canRecordInteractive(status) && canEdit;
+  // Null until the caller's memberships load; no notice for a scorer meanwhile.
+  const viewing = role === 'VIEWER';
 
   /**
    * The clock is derived, never counted: elapsed time is re-computed each second from the
@@ -182,7 +191,7 @@ function LiveScoring({ id }: { id: string }) {
             variant="ghost"
             size="sm"
             aria-label={running ? 'Pause match' : 'Resume match'}
-            disabled={clock.isPending || !isInPlay(status)}
+            disabled={clock.isPending || !isInPlay(status) || !canEdit}
             onClick={() => clock.mutate({ action: running ? 'PAUSE' : 'RESUME' })}
           >
             {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -193,7 +202,7 @@ function LiveScoring({ id }: { id: string }) {
           <Button
             variant={confirming === 'END' ? 'brand' : 'ghost'}
             size="sm"
-            disabled={clock.isPending || !isInPlay(status)}
+            disabled={clock.isPending || !isInPlay(status) || !canEdit}
             onClick={() => {
               if (confirming !== 'END') return setConfirming('END');
               clock.mutate({ action: 'END' }, { onSuccess: () => router.push(`/matches/${id}`) });
@@ -205,7 +214,9 @@ function LiveScoring({ id }: { id: string }) {
             variant="ghost"
             size="sm"
             aria-label={confirming === 'ABANDON' ? 'Confirm abandon' : 'Abandon match'}
-            disabled={clock.isPending || status === 'COMPLETED' || status === 'ABANDONED'}
+            disabled={
+              clock.isPending || status === 'COMPLETED' || status === 'ABANDONED' || !canEdit
+            }
             onClick={() => {
               if (confirming !== 'ABANDON') return setConfirming('ABANDON');
               clock.mutate(
@@ -241,16 +252,18 @@ function LiveScoring({ id }: { id: string }) {
         />
 
         {/* Scoring is closed unless the match is in play. Say why, and offer the way out. */}
-        {!canScore && (
+        {(!canRecordInteractive(status) || viewing) && (
           <div className="space-y-2">
             <p className="glass text-ink-2 rounded-md px-3 py-2.5 text-center text-sm">
-              {status === 'COMPLETED'
-                ? 'Full time — scoring is closed for this match.'
-                : status === 'ABANDONED'
-                  ? 'This match was abandoned — scoring is closed.'
-                  : 'Kick off to start recording events.'}
+              {viewing
+                ? 'You’re following this match. Only the club’s scorers can record events.'
+                : status === 'COMPLETED'
+                  ? 'Full time — scoring is closed for this match.'
+                  : status === 'ABANDONED'
+                    ? 'This match was abandoned — scoring is closed.'
+                    : 'Kick off to start recording events.'}
             </p>
-            {status === 'SCHEDULED' && (
+            {status === 'SCHEDULED' && canEdit && (
               <Button
                 size="lg"
                 className="w-full"
@@ -264,7 +277,7 @@ function LiveScoring({ id }: { id: string }) {
         )}
 
         {/*
-         * Outside the `!canScore` branch on purpose: every lifecycle control (pause, resume,
+         * Outside the notice branch above on purpose: every lifecycle control (pause, resume,
          * period, full time, abandon) is only tappable while the match IS in play, which is
          * exactly when that branch is unmounted. Nested here, a failed transition would be
          * silent — no toast layer exists to catch it.
@@ -278,7 +291,7 @@ function LiveScoring({ id }: { id: string }) {
           {Array.from({ length: config.periods.regulationCount }, (_, i) => i + 1).map((p) => (
             <button
               key={p}
-              disabled={clock.isPending || !isInPlay(status)}
+              disabled={clock.isPending || !isInPlay(status) || !canEdit}
               onClick={() => clock.mutate({ action: 'SET_PERIOD', period: p })}
               className={cn(
                 'ease-spring rounded-pill h-9 px-4 text-sm font-semibold transition-all duration-200 active:scale-95 disabled:pointer-events-none disabled:opacity-40',
@@ -415,6 +428,8 @@ function describeEvent(e: MatchEvent, config: SportConfig, nameOf: (id: string) 
   return parts.join(' · ');
 }
 
+const TIMELINE_ROWS = 20;
+
 function Timeline({
   events,
   config,
@@ -432,10 +447,13 @@ function Timeline({
   onSelect?: (event: MatchEvent) => void;
 }) {
   const labelOf = (type: string) => getEventType(config, type)?.label ?? type;
-  const rows = [...events]
+  // Newest first, and the newest 20 until asked: an early mistake in a long ADVANCED match has to
+  // stay reachable, since any row can be removed.
+  const [showAll, setShowAll] = useState(false);
+  const all = [...events]
     .filter((e) => !e.voided)
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
-    .slice(0, 20);
+    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+  const rows = showAll ? all : all.slice(0, TIMELINE_ROWS);
 
   if (rows.length === 0) {
     return (
@@ -477,6 +495,11 @@ function Timeline({
           </div>
         );
       })}
+      {!showAll && all.length > TIMELINE_ROWS && (
+        <Button variant="ghost" size="sm" className="w-full" onClick={() => setShowAll(true)}>
+          Show all {all.length} events
+        </Button>
+      )}
     </div>
   );
 }

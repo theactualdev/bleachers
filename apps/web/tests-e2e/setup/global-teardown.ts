@@ -8,8 +8,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 loadEnv({ path: path.resolve(__dirname, '../../../api/.env') });
 
-// One per fresh user auth.setup.ts signs in (the wizard's and the editor's).
-const META_FILES = ['user-meta.json', 'editor-meta.json'].map((f) =>
+// One per fresh user auth.setup.ts signs in (the wizard's, the editor's and the viewer's).
+const META_FILES = ['user-meta.json', 'editor-meta.json', 'viewer-meta.json'].map((f) =>
   path.resolve(__dirname, '../.auth', f),
 );
 

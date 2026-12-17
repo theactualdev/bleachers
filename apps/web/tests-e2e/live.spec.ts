@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerTeam, send } from './helpers/club-api';
+import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
 
 /**
- * Removing events from a live match in a case the wizard's end-to-end run doesn't reach: no signal
- * on the touchline. Runs in the `editing` project as its fresh user; each test sets up its own
- * match through the API.
+ * Removing events from a live match, in the cases the wizard's end-to-end run doesn't reach: no
+ * signal on the touchline, and a long match whose early events have scrolled out of the timeline.
+ * Runs in the `editing` project as its fresh user; each test sets up its own match through the API.
  */
 
 test.describe.configure({ timeout: 120_000 });
@@ -73,4 +73,51 @@ test('a goal removed with no signal is removed on the server once back online', 
   // And it stays removed for anyone who loads the match afresh.
   await page.reload();
   await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible({ timeout: 30_000 });
+});
+
+test('an early event in a long match can still be reached and removed', async ({ page }) => {
+  const { api, matchId } = await liveMatch();
+  await send(api, 'post', '/api/sync/events', { matchId, events: [goalAt(matchId, 'AWAY', 1)] });
+  const later = Array.from({ length: 24 }, (_, i) => goalAt(matchId, 'HOME', 10 + i));
+  await send(api, 'post', '/api/sync/events', { matchId, events: later });
+
+  await page.goto(`/matches/${matchId}/live`);
+  await expect(page.getByRole('status', { name: 'Score 24–1' })).toBeVisible({ timeout: 30_000 });
+  const early = page.getByRole('button', { name: "Remove Goal · 1'", exact: true });
+  await expect(early).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Show all 25 events' }).click();
+  await early.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Score 24–0' })).toBeVisible();
+});
+
+test('a club viewer can follow a live match but not change it', async ({ browser }) => {
+  const { api, matchId } = await liveMatch();
+  await send(api, 'post', '/api/sync/events', { matchId, events: [goalAt(matchId, 'HOME', 3)] });
+  const invite = await send<{ token: string }>(api, 'post', `/api/orgs/${api.orgId}/invites`, {
+    role: 'VIEWER',
+  });
+  const viewer = await clubApi(VIEWER_STATE);
+  await send(viewer, 'post', `/api/invites/${invite.token}/accept`);
+
+  const context = await browser.newContext({ storageState: VIEWER_STATE });
+  // Looking at the club they were invited into, not their own (the club switcher's choice).
+  await context.addInitScript((orgId) => {
+    localStorage.setItem(
+      'bleachers-org',
+      JSON.stringify({ state: { activeOrgId: orgId, memberships: [] }, version: 0 }),
+    );
+  }, api.orgId);
+  const page = await context.newPage();
+
+  await page.goto(`/matches/${matchId}`);
+  await page.getByRole('link', { name: 'Follow live' }).click({ timeout: 30_000 });
+  await page.waitForURL(`**/matches/${matchId}/live`, { timeout: 60_000 });
+  await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Only the club’s scorers can record events')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Remove Goal/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Team event' }).first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Pause match' })).toBeDisabled();
+  await context.close();
 });

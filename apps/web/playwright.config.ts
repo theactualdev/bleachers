@@ -7,8 +7,8 @@ import { defineConfig, devices } from '@playwright/test';
  * runs authenticated: the `setup` project (`tests-e2e/setup/auth.setup.ts`) creates a fresh
  * Supabase user via the admin API and writes its session into a storageState file that only the
  * `wizard` project consumes; `editing.spec.ts` and `live.spec.ts` get a second fresh user the
- * same way, in the `editing` project. `globalTeardown` deletes both users again once the run
- * finishes.
+ * same way, in the `editing` project, plus a third the live spec invites in as a viewer.
+ * `globalTeardown` deletes all three again once the run finishes.
  */
 export default defineConfig({
   testDir: './tests-e2e',

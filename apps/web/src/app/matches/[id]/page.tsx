@@ -128,7 +128,7 @@ function MatchDetail({ id }: { id: string }) {
             match.status === 'SCHEDULED') && (
             <Link href={`/matches/${id}/live`} className="flex-1">
               <Button className="w-full">
-                <Play className="h-4 w-4" /> Score live
+                <Play className="h-4 w-4" /> {canEdit ? 'Score live' : 'Follow live'}
               </Button>
             </Link>
           )}

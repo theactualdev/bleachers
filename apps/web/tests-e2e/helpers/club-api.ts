@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { type APIRequestContext, expect, request } from '@playwright/test';
 
 /**
- * Straight-to-the-API setup for specs in the `editing` project, signed in as that project's fresh
- * user (see `setup/auth.setup.ts`), who owns their personal club.
+ * Straight-to-the-API setup for specs in the `editing` project, signed in by default as that
+ * project's fresh user (see `setup/auth.setup.ts`), who owns their personal club.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STATE_FILE = path.resolve(__dirname, '../.auth/editor.json');
+export const EDITOR_STATE = path.resolve(__dirname, '../.auth/editor.json');
+/** Another fresh user, with nothing but their own club until a spec invites them into another. */
+export const VIEWER_STATE = path.resolve(__dirname, '../.auth/viewer.json');
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export interface RosterRow {
@@ -18,19 +20,19 @@ export interface RosterRow {
   player: { id: string; name: string };
 }
 
-/** The signed-in user's access token, from the storageState the setup project wrote. */
-function accessToken(): string {
-  const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf-8')) as {
+/** A signed-in user's access token, from the storageState the setup project wrote. */
+function accessToken(stateFile: string): string {
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf-8')) as {
     origins: { localStorage: { name: string; value: string }[] }[];
   };
   const entry = state.origins[0]!.localStorage.find((e) => e.name.endsWith('-auth-token'))!;
   return (JSON.parse(entry.value) as { access_token: string }).access_token;
 }
 
-export async function clubApi() {
+export async function clubApi(stateFile = EDITOR_STATE) {
   const ctx = await request.newContext({
     baseURL: API,
-    extraHTTPHeaders: { Authorization: `Bearer ${accessToken()}` },
+    extraHTTPHeaders: { Authorization: `Bearer ${accessToken(stateFile)}` },
   });
   // The first request for a brand-new user can land while the database is waking up: retry it.
   let orgId = '';

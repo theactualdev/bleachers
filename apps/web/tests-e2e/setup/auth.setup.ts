@@ -20,6 +20,9 @@ export const META_FILE = path.join(AUTH_DIR, 'user-meta.json');
  *  "starts with zero teams" account while both run in parallel. */
 export const EDITOR_STATE_FILE = path.join(AUTH_DIR, 'editor.json');
 export const EDITOR_META_FILE = path.join(AUTH_DIR, 'editor-meta.json');
+/** A third, who the live spec invites into the editor's club as a VIEWER. */
+export const VIEWER_STATE_FILE = path.join(AUTH_DIR, 'viewer.json');
+export const VIEWER_META_FILE = path.join(AUTH_DIR, 'viewer-meta.json');
 
 /**
  * The hosted auth admin API can return transient errors — mirrors
@@ -100,4 +103,8 @@ setup('authenticate as a fresh e2e user', () => signInFreshUser('wizard', STATE_
 
 setup('authenticate a fresh e2e editor', () =>
   signInFreshUser('editor', EDITOR_STATE_FILE, EDITOR_META_FILE),
+);
+
+setup('authenticate a fresh e2e viewer', () =>
+  signInFreshUser('viewer', VIEWER_STATE_FILE, VIEWER_META_FILE),
 );
