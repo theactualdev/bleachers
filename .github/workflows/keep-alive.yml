@@ -23,7 +23,9 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Worst case: two 20 s database connects plus curl's 4 x 60 s tries and
+    # 3 x 20 s waits, about 6 minutes. Normally a run takes 6 seconds.
+    timeout-minutes: 10
 
     steps:
       # Direct, so the database stays awake even while the API is down.
@@ -34,6 +36,8 @@ jobs:
       - name: Query the production database
         env:
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          # psql waits forever for a connection by default; fail and move on.
+          PGCONNECT_TIMEOUT: '20'
         run: |
           psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -tAc 'select count(*) from public.match' > /dev/null
           echo "production database reachable"
@@ -44,6 +48,7 @@ jobs:
         if: always()
         env:
           DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          PGCONNECT_TIMEOUT: '20'
         run: |
           psql "${DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -tAc 'select count(*) from public.match' > /dev/null
           echo "test database reachable"

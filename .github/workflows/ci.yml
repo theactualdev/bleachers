@@ -30,9 +30,14 @@ env:
   NEXT_PUBLIC_API_URL: http://localhost:4000
   WEB_ORIGIN: http://localhost:3000
 
+# Each job's time limit keeps a whole run well under the purge's one-hour
+# window (purge-test-data.ts --older-than-minutes, default 60): a run that
+# outlived it could have its test users deleted by another run's purge. Jobs
+# normally take 2-4 minutes.
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -50,13 +55,14 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      # Applies any pending migrations to the shared dev database (no-op when in sync).
+      # Applies any pending migrations to the test project (no-op when in sync).
       - run: pnpm --filter @bleachers/api prisma:deploy
       - run: pnpm test
       - run: pnpm build
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: build-test
 
     steps:
