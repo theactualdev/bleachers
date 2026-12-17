@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   MatchEvent,
@@ -11,8 +11,18 @@ import type {
 } from '@bleachers/types';
 import { getSportConfig, reduceMatch } from '@bleachers/sport-engine';
 import type { Sport } from '@bleachers/types';
-import { ApiError, apiPost } from './api';
-import { enqueueEvent, flushQueue, queuedForMatch, queueSize } from './offline/queue';
+import {
+  dequeueEvents,
+  dequeueVoid,
+  enqueueEvent,
+  enqueueVoid,
+  flushQueue,
+  queuedForMatch,
+  queuedVoidsForMatch,
+  queueSize,
+  sendVoid,
+} from './offline/queue';
+import { useActiveOrgId } from './org-store';
 import { useConnectivity } from './store';
 import { uuid } from './utils';
 import { useMatchEvents } from './hooks';
@@ -27,15 +37,21 @@ interface RecordArgs {
 }
 
 /**
- * Offline-first scoring state. Merges server events with a local overlay of optimistic
- * (and voided) events, keyed by id so replays never double-count. Derives all stats on the
- * client via the same engine the server uses — instant feedback, works offline.
+ * Offline-first scoring state. Merges the server's events with a local overlay of events recorded
+ * here that the server doesn't have yet, keyed by id so replays never double-count, and marks the
+ * removals still on their way to the server. Derives all stats on the client via the same engine
+ * the server uses — instant feedback, works offline.
  */
 export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
   const qc = useQueryClient();
-  const { setPending } = useConnectivity();
+  const orgId = useActiveOrgId();
+  const { pending, setPending } = useConnectivity();
   const { data: serverEvents } = useMatchEvents(matchId);
   const [overlay, setOverlay] = useState<Record<string, MatchEvent>>({});
+  // Removals of synced events the server hasn't settled yet: queued (no signal) or in flight.
+  const [localVoids, setLocalVoids] = useState<ReadonlySet<string>>(() => new Set());
+  const inFlight = useRef(new Set<string>());
+  const eventsKey = useMemo(() => ['match-events', orgId, matchId], [orgId, matchId]);
 
   // On mount, hydrate the overlay with any events still queued locally (unsynced across reloads).
   useEffect(() => {
@@ -55,12 +71,46 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     };
   }, [matchId]);
 
+  const localVoidsRef = useRef(localVoids);
+  useEffect(() => {
+    localVoidsRef.current = localVoids;
+  });
+
+  // Track the queued removals: on mount (they survive a reload) and whenever the queue changes,
+  // e.g. the background sync just sent some.
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const queued = new Set((await queuedVoidsForMatch(matchId)).map((v) => v.eventId));
+      // One that has left the queue was settled by the server, removed or refused. Hold it until
+      // a refetch brings the server's answer, or the event would flash back in the meantime.
+      const settled = [...localVoidsRef.current].filter(
+        (id) => !queued.has(id) && !inFlight.current.has(id),
+      );
+      if (settled.length > 0) await qc.refetchQueries({ queryKey: eventsKey });
+      if (active) setLocalVoids(new Set([...queued, ...inFlight.current]));
+    })();
+    return () => {
+      active = false;
+    };
+  }, [matchId, pending, qc, eventsKey]);
+
   const events: MatchEvent[] = useMemo(() => {
     const byId = new Map<string, MatchEvent>();
+    // The server's copy is the truth once it has one, voided or not; the overlay only fills in
+    // what was recorded here and hasn't reached it yet.
     for (const e of serverEvents ?? []) byId.set(e.id, e);
-    for (const e of Object.values(overlay)) byId.set(e.id, e); // overlay wins (optimistic)
+    for (const e of Object.values(overlay)) if (!byId.has(e.id)) byId.set(e.id, e);
+    for (const id of localVoids) {
+      const e = byId.get(id);
+      if (e && !e.voided) byId.set(id, { ...e, voided: true, voidedAt: new Date().toISOString() });
+    }
     return [...byId.values()];
-  }, [serverEvents, overlay]);
+  }, [serverEvents, overlay, localVoids]);
+  const eventsRef = useRef(events);
+  useEffect(() => {
+    eventsRef.current = events;
+  });
 
   const stats: MatchStats = useMemo(
     () => reduceMatch(getSportConfig(sport), matchId, events, tier),
@@ -71,8 +121,8 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     await flushQueue();
     setPending(await queueSize());
-    void qc.invalidateQueries({ queryKey: ['match-events', matchId] });
-  }, [matchId, qc, setPending]);
+    void qc.invalidateQueries({ queryKey: eventsKey });
+  }, [eventsKey, qc, setPending]);
 
   const record = useCallback(
     async (args: RecordArgs) => {
@@ -99,55 +149,49 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
   );
 
   /**
-   * Remove one event: a mis-tap from ten minutes ago as much as the last one. Voids it (the row
-   * stays, flagged), so the timeline, score and stats recompute without it.
+   * Remove one event: a mis-tap from ten minutes ago as much as the last one. The event's row stays
+   * on the server, flagged voided, so the timeline, score and stats recompute without it.
+   *
+   * Works with no signal: a removal of a synced event is queued before it's sent and keeps being
+   * sent until the server settles it. Calling this again for an event already on its way out (a
+   * second tap on a closing sheet) does nothing.
    */
   const voidEvent = useCallback(
     async (target: MatchEvent) => {
-      if (target.voided) return;
-      // Remember what the overlay held for this event so a server refusal can be undone exactly.
-      const priorOverlay = overlay[target.id];
+      const id = target.id;
+      const current = eventsRef.current.find((e) => e.id === id);
+      if (!current || current.voided || inFlight.current.has(id)) return;
+      inFlight.current.add(id);
+      setLocalVoids((prev) => new Set(prev).add(id));
 
-      // Optimistically void locally.
-      setOverlay((prev) => ({
-        ...prev,
-        [target.id]: { ...target, voided: true, voidedAt: new Date().toISOString() },
-      }));
-
-      // Remove from the queue if it never reached the server; otherwise ask the server to void it.
-      const queued = await queuedForMatch(matchId);
-      const stillQueued = queued.some((q) => q.id === target.id);
-      if (stillQueued) {
-        const { dequeueEvents } = await import('./offline/queue');
-        await dequeueEvents([target.id]);
-        setOverlay((prev) => {
-          const next = { ...prev };
-          delete next[target.id];
-          return next;
-        });
-      } else if (navigator.onLine) {
-        try {
-          await apiPost(`/api/matches/${matchId}/events/${target.id}/void`, {});
-          void qc.invalidateQueries({ queryKey: ['match-events', matchId] });
-        } catch (err) {
-          // A server refusal is final — most often "the match is no longer in play". The overlay
-          // wins over server data on merge, so a refetch would NOT reconcile it: leaving the void
-          // in place would show a score the server does not have until the next full reload. Roll
-          // it back instead. A network failure is transient, so keep the void and let the next
-          // refetch settle it.
-          if (err instanceof ApiError) {
-            setOverlay((prev) => {
-              const next = { ...prev };
-              if (priorOverlay) next[target.id] = priorOverlay;
-              else delete next[target.id];
-              return next;
-            });
-          }
+      try {
+        // Never reached the server: forget it here and that's the whole removal.
+        const queued = await queuedForMatch(matchId);
+        if (queued.some((q) => q.id === id)) {
+          await dequeueEvents([id]);
+          setOverlay((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+          return;
         }
+
+        await enqueueVoid(matchId, id);
+        setPending(await queueSize());
+        if (typeof navigator !== 'undefined' && !navigator.onLine) return; // sent on reconnect
+        const outcome = await sendVoid(matchId, id);
+        // Removed, or refused for good (the match ended meanwhile): either way the server has
+        // answered, and the refetch that follows shows which. A retry stays queued.
+        if (outcome !== 'retry') await dequeueVoid(id);
+      } finally {
+        inFlight.current.delete(id);
+        // Also wakes the queue tracker above, which settles this removal once the server's
+        // answer is in.
+        setPending(await queueSize());
       }
-      setPending(await queueSize());
     },
-    [matchId, overlay, qc, setPending],
+    [matchId, setPending],
   );
 
   const undoLast = useCallback(async () => {

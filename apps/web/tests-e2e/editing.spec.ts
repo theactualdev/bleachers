@@ -1,7 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { type APIRequestContext, expect, request, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { type RosterRow, clubApi, registerTeam, send } from './helpers/club-api';
 
 /**
  * Editing what a club has already set up: a team's name and colour, a squad's shirt numbers and
@@ -14,63 +12,6 @@ import { type APIRequestContext, expect, request, test } from '@playwright/test'
 // Like the wizard's: the dev server compiles a route on its first visit, which alone has taken
 // 45s on a cold server, before the test has done anything.
 test.describe.configure({ timeout: 120_000 });
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STATE_FILE = path.resolve(__dirname, '.auth/editor.json');
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
-
-interface RosterRow {
-  playerId: string;
-  jerseyNumber: string | null;
-  player: { id: string; name: string };
-}
-
-/** The signed-in user's access token, from the storageState the setup project wrote. */
-function accessToken(): string {
-  const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf-8')) as {
-    origins: { localStorage: { name: string; value: string }[] }[];
-  };
-  const entry = state.origins[0]!.localStorage.find((e) => e.name.endsWith('-auth-token'))!;
-  return (JSON.parse(entry.value) as { access_token: string }).access_token;
-}
-
-async function clubApi() {
-  const ctx = await request.newContext({
-    baseURL: API,
-    extraHTTPHeaders: { Authorization: `Bearer ${accessToken()}` },
-  });
-  // The first request for a brand-new user can land while the database is waking up: retry it.
-  let orgId = '';
-  await expect(async () => {
-    const res = await ctx.get('/api/me');
-    expect(res.ok()).toBe(true);
-    const me = (await res.json()) as { memberships: { orgId: string }[] };
-    orgId = me.memberships[0]!.orgId;
-  }).toPass({ timeout: 30_000 });
-  return { ctx, orgId };
-}
-
-async function send<T>(
-  api: { ctx: APIRequestContext; orgId: string },
-  method: 'get' | 'post',
-  url: string,
-  data?: unknown,
-): Promise<T> {
-  const res = await api.ctx[method](url, { data, headers: { 'X-Organization-Id': api.orgId } });
-  expect(res.ok(), `${method.toUpperCase()} ${url} → ${res.status()}`).toBe(true);
-  return (await res.json()) as T;
-}
-
-async function registerTeam(name: string, players: { name: string; jerseyNumber?: string }[]) {
-  const api = await clubApi();
-  const { team, roster } = await send<{ team: { id: string }; roster: RosterRow[] }>(
-    api,
-    'post',
-    '/api/teams/register',
-    { name, colors: { primary: '#1E90FF' }, players },
-  );
-  return { api, team, roster };
-}
 
 test('a scorer renames and recolours a team', async ({ page }) => {
   const { api, team } = await registerTeam('Edit Me FC', [{ name: 'Ade Bello' }]);

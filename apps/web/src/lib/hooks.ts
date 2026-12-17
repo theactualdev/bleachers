@@ -441,7 +441,9 @@ export const useMatchEvents = (id: string) => {
   const orgId = useActiveOrgId();
   return useQuery({
     queryKey: ['match-events', orgId, id],
-    queryFn: () => apiGet<MatchEvent[]>(`/api/matches/${id}/events`),
+    // Voided ones too: the live screen has to see the server's "removed" to trust it over the
+    // copy it recorded locally.
+    queryFn: () => apiGet<MatchEvent[]>(`/api/matches/${id}/events?includeVoided=true`),
     enabled: !!id && !!orgId,
   });
 };

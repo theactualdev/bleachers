@@ -10,10 +10,22 @@ export interface QueuedEvent extends RecordEventInput {
   attempts: number;
 }
 
+/** A removal (void) of an already-synced event, awaiting the server. */
+export interface QueuedVoid {
+  eventId: string;
+  matchId: string;
+  queuedAt: number;
+}
+
 interface BleachersDB extends DBSchema {
   eventQueue: {
     key: string; // event id (UUID) — idempotency key
     value: QueuedEvent;
+    indexes: { 'by-match': string };
+  };
+  voidQueue: {
+    key: string; // the voided event's id: removing it twice is still one removal
+    value: QueuedVoid;
     indexes: { 'by-match': string };
   };
 }
@@ -24,10 +36,17 @@ export function getDb(): Promise<IDBPDatabase<BleachersDB>> {
   if (typeof window === 'undefined') {
     throw new Error('IndexedDB is only available in the browser');
   }
-  dbPromise ??= openDB<BleachersDB>('bleachers', 1, {
-    upgrade(db) {
-      const store = db.createObjectStore('eventQueue', { keyPath: 'id' });
-      store.createIndex('by-match', 'matchId');
+  dbPromise ??= openDB<BleachersDB>('bleachers', 2, {
+    // Stepwise, so a phone still on version 1 (with events queued in it) keeps them.
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        const events = db.createObjectStore('eventQueue', { keyPath: 'id' });
+        events.createIndex('by-match', 'matchId');
+      }
+      if (oldVersion < 2) {
+        const voids = db.createObjectStore('voidQueue', { keyPath: 'eventId' });
+        voids.createIndex('by-match', 'matchId');
+      }
     },
   });
   return dbPromise;

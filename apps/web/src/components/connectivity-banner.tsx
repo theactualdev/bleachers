@@ -25,13 +25,13 @@ export function ConnectivityBanner() {
             {!online ? (
               <>
                 <CloudOff className="text-warning h-3.5 w-3.5" />
-                Offline — {pending} event{pending === 1 ? '' : 's'} queued, syncing when you
+                Offline — {pending} change{pending === 1 ? '' : 's'} queued, syncing when you
                 reconnect
               </>
             ) : (
               <>
                 <RefreshCw className={`text-brand h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                Syncing {pending} queued event{pending === 1 ? '' : 's'}…
+                Syncing {pending} queued change{pending === 1 ? '' : 's'}…
               </>
             )}
           </div>
