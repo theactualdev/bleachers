@@ -199,13 +199,11 @@ async function main(): Promise<void> {
     });
   }
 
-  // eslint-disable-next-line no-console
   console.log('✅ Seed complete: demo teams, rosters, and a live match are ready.');
 }
 
 main()
   .catch((e) => {
-    // eslint-disable-next-line no-console
     console.error(e);
     process.exit(1);
   })
