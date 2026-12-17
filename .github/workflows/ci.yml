@@ -97,6 +97,11 @@ jobs:
       # Test users that created data can't be removed by deleteUser, so purge
       # what earlier runs left. Only users over an hour old: a run in progress
       # elsewhere keeps its own. The script refuses a production URL.
+      # Cleanup must never fail a run: Railway skips deploying a commit whose CI
+      # failed, so a database blip here would silently hold back a deploy. A
+      # failed purge leaves a warning instead; the next run's purge catches up.
       - name: Purge old test data
         if: always()
-        run: pnpm --filter @bleachers/api exec tsx scripts/purge-test-data.ts --apply
+        run: |
+          pnpm --filter @bleachers/api exec tsx scripts/purge-test-data.ts --apply \
+            || echo "::warning title=Test-data purge failed::Leftover test data stays until the next run's purge. See this step's log."
