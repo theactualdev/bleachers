@@ -240,4 +240,16 @@ describe('Events + Statistics (integration)', () => {
     // 1 goal (from the BASIC match) out of 2 attempts: the shot and the goal itself.
     expect(career.totals.find((t) => t.key === 'goal_conversion')?.value).toBe(50);
   });
+
+  it('refuses to void an event once the match is over', async () => {
+    const advanced = await prisma.match.findUniqueOrThrow({ where: { id: advancedMatchId } });
+    if (advanced.status !== 'COMPLETED') {
+      await matches.clock(userId, advancedMatchId, { action: 'END' });
+    }
+    await expect(events.void(userId, advancedMatchId, shotId, {})).rejects.toThrow(
+      /not in progress/,
+    );
+    const shot = await prisma.event.findUniqueOrThrow({ where: { id: shotId } });
+    expect(shot.voided).toBe(false);
+  });
 });

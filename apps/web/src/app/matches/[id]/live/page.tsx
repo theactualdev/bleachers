@@ -20,6 +20,7 @@ import { useLiveScoring } from '@/lib/scoring';
 import { Scoreboard } from '@/components/scoring/scoreboard';
 import { EventPicker } from '@/components/scoring/event-picker';
 import { ChainDialog, type ChainPlayer } from '@/components/scoring/chain-dialog';
+import { RemoveEventSheet } from '@/components/scoring/remove-event-sheet';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
@@ -40,7 +41,7 @@ function LiveScoring({ id }: { id: string }) {
   const tier = match?.statTier ?? 'BASIC';
   const config = useMemo(() => getSportConfig(sport), [sport]);
 
-  const { events, stats, record, undoLast } = useLiveScoring(id, sport, tier);
+  const { events, stats, record, undoLast, voidEvent } = useLiveScoring(id, sport, tier);
   const clock = useMatchClock(id);
 
   /**
@@ -71,6 +72,8 @@ function LiveScoring({ id }: { id: string }) {
   }, [confirming]);
 
   const [selection, setSelection] = useState<Selection | null>(null);
+  // The timeline row the scorer tapped, waiting on "Remove this event?".
+  const [removing, setRemoving] = useState<MatchEvent | null>(null);
   const [chain, setChain] = useState<{
     prompt: ChainPrompt;
     parentSide: MatchSide;
@@ -317,8 +320,19 @@ function LiveScoring({ id }: { id: string }) {
           nameOf={nameOf}
           homeColor={homeColor}
           awayColor={awayColor}
+          onSelect={canScore ? setRemoving : undefined}
         />
       </div>
+
+      <RemoveEventSheet
+        open={!!removing}
+        description={removing ? describeEvent(removing, config, nameOf) : ''}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) void voidEvent(removing);
+          setRemoving(null);
+        }}
+      />
 
       <EventPicker
         config={config}
@@ -393,18 +407,29 @@ function SideColumn({
   );
 }
 
+/** "Goal · Ade Bello · 12'" — what the remove sheet names, so the scorer knows which row it is. */
+function describeEvent(e: MatchEvent, config: SportConfig, nameOf: (id: string) => string) {
+  const parts = [getEventType(config, e.type)?.label ?? e.type];
+  if (e.playerId) parts.push(nameOf(e.playerId));
+  parts.push(formatMinute(e.clockMs));
+  return parts.join(' · ');
+}
+
 function Timeline({
   events,
   config,
   nameOf,
   homeColor,
   awayColor,
+  onSelect,
 }: {
   events: MatchEvent[];
   config: SportConfig;
   nameOf: (id: string) => string;
   homeColor: string;
   awayColor: string;
+  /** Set while the match can be scored: rows become buttons that offer to remove the event. */
+  onSelect?: (event: MatchEvent) => void;
 }) {
   const labelOf = (type: string) => getEventType(config, type)?.label ?? type;
   const rows = [...events]
@@ -420,20 +445,38 @@ function Timeline({
   return (
     <div className="space-y-1.5">
       <p className="text-eyebrow text-ink-3 px-1">Timeline</p>
-      {rows.map((e) => (
-        <div
-          key={e.id}
-          className="glass text-ink-1 flex items-center gap-2.5 rounded-md px-3 py-2 text-sm"
-        >
-          <span className="text-ink-3 tabnums w-8 shrink-0 text-xs">{formatMinute(e.clockMs)}</span>
-          <span
-            className="h-5 w-1 shrink-0 rounded-full"
-            style={{ backgroundColor: e.side === 'HOME' ? homeColor : awayColor }}
-          />
-          <span className="font-medium">{labelOf(e.type)}</span>
-          {e.playerId && <span className="text-ink-3 truncate">· {nameOf(e.playerId)}</span>}
-        </div>
-      ))}
+      {rows.map((e) => {
+        const content = (
+          <>
+            <span className="text-ink-3 tabnums w-8 shrink-0 text-xs">
+              {formatMinute(e.clockMs)}
+            </span>
+            <span
+              className="h-5 w-1 shrink-0 rounded-full"
+              style={{ backgroundColor: e.side === 'HOME' ? homeColor : awayColor }}
+            />
+            <span className="font-medium">{labelOf(e.type)}</span>
+            {e.playerId && <span className="text-ink-3 truncate">· {nameOf(e.playerId)}</span>}
+          </>
+        );
+        const rowClass =
+          'glass text-ink-1 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm';
+        return onSelect ? (
+          <button
+            key={e.id}
+            type="button"
+            onClick={() => onSelect(e)}
+            aria-label={`Remove ${describeEvent(e, config, nameOf)}`}
+            className={cn(rowClass, 'ease-spring transition-all duration-200 active:scale-[0.99]')}
+          >
+            {content}
+          </button>
+        ) : (
+          <div key={e.id} className={rowClass}>
+            {content}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -61,7 +61,12 @@ export function Scoreboard({
             align="left"
             href={homeHref}
           />
-          <div className="font-display tabnums text-ink-1 text-score flex items-center gap-2.5 leading-none">
+          {/* Named so a screen reader hears "Score 1–0" (not "1 dot 0"), and announces changes. */}
+          <div
+            role="status"
+            aria-label={`Score ${score[0]}–${score[1]}`}
+            className="font-display tabnums text-ink-1 text-score flex items-center gap-2.5 leading-none"
+          >
             <motion.span key={score[0]} initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
               {score[0]}
             </motion.span>

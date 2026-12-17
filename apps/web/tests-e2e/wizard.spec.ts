@@ -35,7 +35,17 @@ async function completeIdentityStep(page: Page, teamName: string) {
   }).toPass({ timeout: 20_000 });
 }
 
+/** A goal for one side with no scorer named (the "Team event" button), skipping the assist. */
+async function recordTeamGoal(page: Page, side: 0 | 1) {
+  await page.getByRole('button', { name: 'Team event' }).nth(side).click();
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+}
+
 test('fresh user completes the create-match wizard end to end', async ({ page }) => {
+  // The longest flow in the suite (two teams, a match, two goals and a removal, full time) on a
+  // dev server that compiles routes on first hit: past the 60s default on a slow machine.
+  test.setTimeout(120_000);
   // Zero teams: the wizard embeds team registration instead of empty pickers. The very first
   // paint of this branch is the "query hasn't started yet" fallback rather than the real
   // "confirmed zero teams" one (see `completeIdentityStep`'s doc comment) — `isLoading` then
@@ -106,6 +116,20 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
   // panel header), so scope to "present at least once" rather than a single unique match.
   await expect(page.getByText('E2E Home FC').first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('E2E Away FC').first()).toBeVisible();
+
+  // One team goal each, then remove the older one from the timeline: a wrong goal is rarely the
+  // last thing tapped, so it has to come off from any row, not only via Undo.
+  await recordTeamGoal(page, 0);
+  await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible({ timeout: 10_000 });
+  await recordTeamGoal(page, 1);
+  await expect(page.getByRole('status', { name: 'Score 1–1' })).toBeVisible({ timeout: 10_000 });
+  // Newest first, so the last row is the home goal.
+  await page
+    .getByRole('button', { name: /^Remove Goal/ })
+    .last()
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Score 0–1' })).toBeVisible({ timeout: 10_000 });
 
   // Full time is a two-tap confirm whose armed state expires on its own: the live page runs
   // `setTimeout(() => setConfirming(null), 4000)`, so "Confirm FT" reverts to "Full time" four

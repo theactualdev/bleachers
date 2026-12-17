@@ -98,57 +98,67 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     [matchId, setPending, syncNow],
   );
 
+  /**
+   * Remove one event: a mis-tap from ten minutes ago as much as the last one. Voids it (the row
+   * stays, flagged), so the timeline, score and stats recompute without it.
+   */
+  const voidEvent = useCallback(
+    async (target: MatchEvent) => {
+      if (target.voided) return;
+      // Remember what the overlay held for this event so a server refusal can be undone exactly.
+      const priorOverlay = overlay[target.id];
+
+      // Optimistically void locally.
+      setOverlay((prev) => ({
+        ...prev,
+        [target.id]: { ...target, voided: true, voidedAt: new Date().toISOString() },
+      }));
+
+      // Remove from the queue if it never reached the server; otherwise ask the server to void it.
+      const queued = await queuedForMatch(matchId);
+      const stillQueued = queued.some((q) => q.id === target.id);
+      if (stillQueued) {
+        const { dequeueEvents } = await import('./offline/queue');
+        await dequeueEvents([target.id]);
+        setOverlay((prev) => {
+          const next = { ...prev };
+          delete next[target.id];
+          return next;
+        });
+      } else if (navigator.onLine) {
+        try {
+          await apiPost(`/api/matches/${matchId}/events/${target.id}/void`, {});
+          void qc.invalidateQueries({ queryKey: ['match-events', matchId] });
+        } catch (err) {
+          // A server refusal is final — most often "the match is no longer in play". The overlay
+          // wins over server data on merge, so a refetch would NOT reconcile it: leaving the void
+          // in place would show a score the server does not have until the next full reload. Roll
+          // it back instead. A network failure is transient, so keep the void and let the next
+          // refetch settle it.
+          if (err instanceof ApiError) {
+            setOverlay((prev) => {
+              const next = { ...prev };
+              if (priorOverlay) next[target.id] = priorOverlay;
+              else delete next[target.id];
+              return next;
+            });
+          }
+        }
+      }
+      setPending(await queueSize());
+    },
+    [matchId, overlay, qc, setPending],
+  );
+
   const undoLast = useCallback(async () => {
     const active = events
       .filter((e) => !e.voided)
       .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
     const last = active[active.length - 1];
-    if (!last) return;
+    if (last) await voidEvent(last);
+  }, [events, voidEvent]);
 
-    // Remember what the overlay held for this event so a server refusal can be undone exactly.
-    const priorOverlay = overlay[last.id];
-
-    // Optimistically void locally.
-    setOverlay((prev) => ({
-      ...prev,
-      [last.id]: { ...last, voided: true, voidedAt: new Date().toISOString() },
-    }));
-
-    // Remove from the queue if it never reached the server; otherwise ask the server to void it.
-    const queued = await queuedForMatch(matchId);
-    const stillQueued = queued.some((q) => q.id === last.id);
-    if (stillQueued) {
-      const { dequeueEvents } = await import('./offline/queue');
-      await dequeueEvents([last.id]);
-      setOverlay((prev) => {
-        const next = { ...prev };
-        delete next[last.id];
-        return next;
-      });
-    } else if (navigator.onLine) {
-      try {
-        await apiPost(`/api/matches/${matchId}/events/undo`, {});
-        void qc.invalidateQueries({ queryKey: ['match-events', matchId] });
-      } catch (err) {
-        // A server refusal is final — most often "the match is no longer in play". The overlay
-        // wins over server data on merge, so a refetch would NOT reconcile it: leaving the void
-        // in place would show a score the server does not have until the next full reload. Roll
-        // it back instead. A network failure is transient, so keep the void and let the next
-        // refetch settle it.
-        if (err instanceof ApiError) {
-          setOverlay((prev) => {
-            const next = { ...prev };
-            if (priorOverlay) next[last.id] = priorOverlay;
-            else delete next[last.id];
-            return next;
-          });
-        }
-      }
-    }
-    setPending(await queueSize());
-  }, [events, matchId, overlay, qc, setPending]);
-
-  return { events, stats, record, undoLast, syncNow };
+  return { events, stats, record, undoLast, voidEvent, syncNow };
 }
 
 function toOptimistic(input: RecordEventInput, matchId: string): MatchEvent {

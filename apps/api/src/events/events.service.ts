@@ -94,6 +94,12 @@ export class EventsService {
    */
   async void(userId: string, matchId: string, eventId: string, input: VoidEventInput) {
     const match = await this.getMatchOrThrow(matchId);
+    // Same rule as recording: a finished match's result (and its place in a table) is settled.
+    if (!canRecordInteractive(match.status)) {
+      throw new BadRequestException(
+        'Match is not in progress — events can only be removed while it is live or paused',
+      );
+    }
     const target = await this.prisma.event.findUnique({ where: { id: eventId } });
     if (!target || target.matchId !== matchId) throw new NotFoundException('Event not found');
     if (target.voided) throw new BadRequestException('Event is already voided');
