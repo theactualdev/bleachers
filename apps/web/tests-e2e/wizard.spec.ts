@@ -58,12 +58,11 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
     expect(page.getByText('Create your second team')).toBeVisible({ timeout: 5_000 }),
   );
 
-  // One team: the same embedded form instance reappears, now prompting for the second team.
-  // Its internal step state isn't reset by a successful submit, so it reappears mid-"squad" step
-  // (no name field) rather than back at "identity" — go back a step before typing.
-  await clickUntil(page, 'Back', () =>
-    expect(page.getByPlaceholder('Team name…')).toBeVisible({ timeout: 5_000 }),
-  );
+  // One team: the form comes back for the second team, and it must start over: on the name step,
+  // with an empty name. Anything carried over from the first team (its name, colour or squad)
+  // would be tapped straight through into a duplicate team.
+  await expect(page.getByPlaceholder('Team name…')).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByPlaceholder('Team name…')).toHaveValue('');
   await completeIdentityStep(page, 'E2E Away FC');
 
   const homeSection = page

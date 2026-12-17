@@ -33,6 +33,9 @@ function CreateMatchFlow() {
   const [competitionId, setCompetitionId] = useState('');
   const [homeOut, setHomeOut] = useState<Set<string>>(new Set());
   const [awayOut, setAwayOut] = useState<Set<string>>(new Set());
+  // Bumped each time the embedded form creates a team, so it remounts empty for the next one.
+  // Without it the same instance carries the first team's name, colour and squad into the second.
+  const [teamFormKey, setTeamFormKey] = useState(0);
 
   const canNextTeams = homeTeamId && awayTeamId && homeTeamId !== awayTeamId;
 
@@ -92,7 +95,14 @@ function CreateMatchFlow() {
                 <p className="text-eyebrow text-ink-3">
                   Create your {(teams?.length ?? 0) === 0 ? 'first' : 'second'} team
                 </p>
-                <TeamRegistrationForm compact onDone={() => refetch()} />
+                <TeamRegistrationForm
+                  key={teamFormKey}
+                  compact
+                  onDone={() => {
+                    setTeamFormKey((k) => k + 1);
+                    void refetch();
+                  }}
+                />
               </div>
             ) : (
               <>
