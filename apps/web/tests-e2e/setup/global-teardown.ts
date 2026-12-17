@@ -34,8 +34,9 @@ export default async function globalTeardown() {
 
   // Best-effort: deleteUser fails for a test user that created data (team, player,
   // match, competition and event reference profiles with RESTRICT), and that must
-  // not fail a green e2e run. apps/api/scripts/purge-test-data.ts removes leftover
-  // *@bleachers.test users and their orgs after each CI run.
+  // not fail a green e2e run. apps/api/scripts/purge-test-data.ts, at the end of
+  // CI's e2e job, removes leftover *@bleachers.test users over an hour old and
+  // their orgs.
   try {
     await withRetry(async () => {
       const { error } = await admin.auth.admin.deleteUser(id);

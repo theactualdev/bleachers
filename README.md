@@ -40,12 +40,14 @@ docs/             Architecture decision records & assumptions
 ## Quick start
 
 1. `pnpm install`
-2. Populate `apps/api/.env` and `apps/web/.env` (see `.env.example` and `apps/web/.env.example`) with the **`bleachers-test`** Supabase project. Local development and CI never use the production project; production's keys belong only in Railway and Vercel.
+2. Populate `apps/api/.env` and `apps/web/.env` (see `.env.example` and `apps/web/.env.example`) with the **`bleachers-test`** Supabase project. Local development and CI never use the production project; production's keys belong in Railway and Vercel, plus the keep-alive's `PROD_DATABASE_URL` secret.
 3. `pnpm db:migrate` — apply schema to the test project
 4. `pnpm db:seed` — demo teams, players, a live match (owned by the seed user)
 5. `pnpm dev` — api on :4000, web on :3000
 
-Sign in at http://localhost:3000: ask for a code, then print it with `pnpm --filter @bleachers/api exec tsx scripts/dev-sign-in-code.ts <email>` instead of waiting for an email. The helper refuses to run against production. `docker-compose.yml` remains as an optional local-Postgres fallback (`pnpm db:up`).
+Steps 3 and 4 have no production check: they run against whatever `apps/api/.env` points at, so confirm it's the test project first.
+
+Sign in at http://localhost:3000: ask for a code, then print it with `pnpm --filter @bleachers/api exec tsx scripts/dev-sign-in-code.ts <email>` instead of waiting for the email. The code field only appears once Supabase accepts the request, and its built-in mailer sends only to the Supabase project team's addresses, a few an hour; if the login page shows an error, that's usually why. The helper works only for existing accounts and refuses to run against production. `docker-compose.yml` remains as an optional local-Postgres fallback (`pnpm db:up`).
 
 ## Common scripts
 

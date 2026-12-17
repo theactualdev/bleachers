@@ -54,7 +54,8 @@ export async function createTestUser(): Promise<string> {
  * team, player, match, competition and event reference profiles with RESTRICT.
  * That failure was once mistaken for a platform outage. Assertions live in
  * tests; leftover `*@bleachers.test` users and their orgs are hygiene, removed
- * by `scripts/purge-test-data.ts` after each CI run — so never throw from here.
+ * by `scripts/purge-test-data.ts` at the end of CI's e2e job once they're over
+ * an hour old — so never throw from here.
  */
 export async function deleteTestUser(id: string): Promise<void> {
   if (!id) return;
