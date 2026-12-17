@@ -13,9 +13,9 @@ describe('evaluateExpression', () => {
     expect(evaluateExpression('goal + missing', { goal: 3 })).toBe(3);
   });
 
-  it('returns 0 on division by zero (empty-data safe)', () => {
-    expect(evaluateExpression('made / attempts', { made: 5, attempts: 0 })).toBe(0);
-    expect(evaluateExpression('made / attempts', {})).toBe(0);
+  it('returns null on division by zero: a ratio of nothing has no value, not a value of 0', () => {
+    expect(evaluateExpression('made / attempts', { made: 5, attempts: 0 })).toBeNull();
+    expect(evaluateExpression('made / attempts', {})).toBeNull();
   });
 
   it('computes a percentage formula', () => {

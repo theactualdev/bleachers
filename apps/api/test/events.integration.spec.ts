@@ -33,6 +33,8 @@ describe('Events + Statistics (integration)', () => {
   let p1 = '';
   let p2 = '';
   let matchId = '';
+  let advancedMatchId = '';
+  const shotId = randomUUID();
 
   beforeAll(async () => {
     await connectWithRetry(prisma);
@@ -81,10 +83,11 @@ describe('Events + Statistics (integration)', () => {
 
   afterAll(async () => {
     // If beforeAll failed before creating anything, skip cleanup of never-created rows.
-    if (matchId) {
-      await prisma.event.deleteMany({ where: { matchId } });
-      await prisma.matchLineup.deleteMany({ where: { matchId } });
-      await prisma.match.deleteMany({ where: { id: matchId } });
+    const matchIds = [matchId, advancedMatchId].filter(Boolean);
+    if (matchIds.length > 0) {
+      await prisma.event.deleteMany({ where: { matchId: { in: matchIds } } });
+      await prisma.matchLineup.deleteMany({ where: { matchId: { in: matchIds } } });
+      await prisma.match.deleteMany({ where: { id: { in: matchIds } } });
     }
     if (homeTeamId || awayTeamId) {
       await prisma.team.deleteMany({
@@ -199,5 +202,42 @@ describe('Events + Statistics (integration)', () => {
     const career = await stats.playerCareer(userId, p1, 'FOOTBALL');
     expect(career.appearances).toBeGreaterThanOrEqual(1);
     expect(career.totals.find((t) => t.key === 'goal')?.value).toBe(1);
+  });
+
+  it('leaves shots and the shooting ratios out of a career with only BASIC matches', async () => {
+    const career = await stats.playerCareer(userId, p1, 'FOOTBALL');
+    const keys = career.totals.map((t) => t.key);
+    expect(keys).not.toContain('shot');
+    expect(keys).not.toContain('goal_conversion');
+  });
+
+  it('counts shots once the player has played an ADVANCED match', async () => {
+    // Created once and recorded under a fixed id, so a retried run doesn't add a second match.
+    if (!advancedMatchId) {
+      const advanced = await matches.create(userId, orgId, {
+        sport: 'FOOTBALL',
+        homeTeamId,
+        awayTeamId,
+        statTier: 'ADVANCED',
+        startNow: true,
+        homeLineup: [{ playerId: p1, isStarter: true }],
+        awayLineup: [{ playerId: p2, isStarter: true }],
+      });
+      advancedMatchId = advanced.id;
+    }
+    await events.record(userId, {
+      id: shotId,
+      matchId: advancedMatchId,
+      type: 'shot',
+      side: 'HOME',
+      playerId: p1,
+      period: 1,
+      clockMs: 30000,
+    });
+
+    const career = await stats.playerCareer(userId, p1, 'FOOTBALL');
+    expect(career.totals.find((t) => t.key === 'shot')?.value).toBe(1);
+    // 1 goal (from the BASIC match) out of 2 attempts: the shot and the goal itself.
+    expect(career.totals.find((t) => t.key === 'goal_conversion')?.value).toBe(50);
   });
 });

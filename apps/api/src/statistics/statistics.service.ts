@@ -60,7 +60,19 @@ export class StatisticsService {
     const appearanceIds = new Set<string>(lineupMatches.map((l) => l.matchId));
     for (const e of events) appearanceIds.add(e.matchId);
 
-    return aggregatePlayerCareer(config, playerId, events.map(toEvent), appearanceIds.size);
+    // One ADVANCED match is enough for shots, saves and fouls to mean something in a career.
+    const advancedMatch = await this.prisma.match.findFirst({
+      where: { id: { in: [...appearanceIds] }, statTier: 'ADVANCED' },
+      select: { id: true },
+    });
+
+    return aggregatePlayerCareer(
+      config,
+      playerId,
+      events.map(toEvent),
+      appearanceIds.size,
+      advancedMatch ? 'ADVANCED' : 'BASIC',
+    );
   }
 
   async playerCareer(

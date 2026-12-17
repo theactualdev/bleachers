@@ -96,7 +96,8 @@ class Parser {
     while (tok?.kind === 'op' && (tok.value === '*' || tok.value === '/')) {
       this.pos++;
       const rhs = this.factor();
-      value = tok.value === '*' ? value * rhs : rhs === 0 ? 0 : value / rhs;
+      // x / 0 is left non-finite on purpose: evaluateExpression turns it into null.
+      value = tok.value === '*' ? value * rhs : value / rhs;
       tok = this.peek();
     }
     return value;
@@ -129,8 +130,14 @@ class Parser {
   }
 }
 
-/** Evaluate `expr` against `vars`. Non-finite results collapse to 0. */
-export function evaluateExpression(expr: string, vars: Readonly<Record<string, number>>): number {
+/**
+ * Evaluate `expr` against `vars`. A non-finite result (a ratio with nothing to divide by) is
+ * `null`: "no shots yet" has no conversion rate, and showing 0% would claim one.
+ */
+export function evaluateExpression(
+  expr: string,
+  vars: Readonly<Record<string, number>>,
+): number | null {
   const result = new Parser(tokenize(expr), vars).parse();
-  return Number.isFinite(result) ? result : 0;
+  return Number.isFinite(result) ? result : null;
 }

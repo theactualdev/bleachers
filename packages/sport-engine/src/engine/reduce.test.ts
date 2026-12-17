@@ -121,4 +121,31 @@ describe('reduceMatch — football scoring', () => {
     expect(acc.value).toBe(50);
     expect(acc.format).toBe('percent');
   });
+
+  it('counts a goal as a shot on target, so a scorer is never shown 0% conversion', () => {
+    const events = [ev({ type: 'goal', side: 'HOME', playerId: 'p1' })];
+    const stats = reduceMatch(footballConfig, MATCH, events, 'ADVANCED');
+    const p1 = stats.players.find((p) => p.playerId === 'p1')!;
+    expect(p1.stats.find((s) => s.key === 'goal_conversion')!.value).toBe(100);
+    expect(p1.stats.find((s) => s.key === 'shot_accuracy')!.value).toBe(100);
+  });
+
+  it('mixes goals with tapped shots: 1 goal + 1 missed shot is 50% conversion', () => {
+    const events = [
+      ev({ type: 'goal', side: 'HOME', playerId: 'p1' }),
+      ev({ type: 'shot', side: 'HOME', playerId: 'p1' }),
+    ];
+    const stats = reduceMatch(footballConfig, MATCH, events, 'ADVANCED');
+    const p1 = stats.players.find((p) => p.playerId === 'p1')!;
+    expect(p1.stats.find((s) => s.key === 'goal_conversion')!.value).toBe(50);
+    expect(p1.stats.find((s) => s.key === 'shot_accuracy')!.value).toBe(50);
+  });
+
+  it('leaves out a ratio with nothing to divide by instead of showing 0%', () => {
+    const events = [ev({ type: 'assist', side: 'HOME', playerId: 'p1' })];
+    const stats = reduceMatch(footballConfig, MATCH, events, 'ADVANCED');
+    const p1 = stats.players.find((p) => p.playerId === 'p1')!;
+    expect(p1.stats.find((s) => s.key === 'goal_conversion')).toBeUndefined();
+    expect(p1.stats.find((s) => s.key === 'shot_accuracy')).toBeUndefined();
+  });
 });

@@ -1,18 +1,30 @@
-import type { MatchEvent, PlayerCareerStats, StatValue, TeamStats } from '@bleachers/types';
+import type {
+  MatchEvent,
+  PlayerCareerStats,
+  StatTier,
+  StatValue,
+  TeamStats,
+} from '@bleachers/types';
 import type { SportConfig } from '../config/schema.js';
 import { evaluateExpression } from './expr.js';
+import { derivedStatAllowed, tierAllows } from './reduce.js';
 
 /**
  * Aggregate a single player's career stats by folding all of their (non-voided) events across
  * matches. Totals are raw counts; averages are per-appearance. Derived stats recompute from the
  * summed tallies. Phase 1 assumes a single sport per call — multi-sport careers group by sport
  * upstream and call this once per sport.
+ *
+ * `tier` is the highest tier among the player's matches. A player who has only played BASIC
+ * matches has never had a shot, save or foul recorded, so those columns (and the ratios built on
+ * them) are left out rather than shown as zeros.
  */
 export function aggregatePlayerCareer(
   config: SportConfig,
   playerId: string,
   events: readonly MatchEvent[],
   appearances: number,
+  tier: StatTier,
 ): PlayerCareerStats {
   const eventTypeById = new Map(config.eventTypes.map((e) => [e.id, e]));
   const tally: Record<string, number> = {};
@@ -28,7 +40,7 @@ export function aggregatePlayerCareer(
 
   for (const key of config.playerStatColumns) {
     const def = eventTypeById.get(key);
-    if (!def) continue;
+    if (!def || !tierAllows(tier, def.tier)) continue;
     const total = tally[key] ?? 0;
     totals.push({ key, label: def.shortLabel ?? def.label, value: total, format: 'int' });
     averages.push({
@@ -40,7 +52,9 @@ export function aggregatePlayerCareer(
   }
 
   for (const d of config.derivedStats.filter((s) => s.scope === 'player')) {
+    if (!derivedStatAllowed(d, tier)) continue;
     const raw = evaluateExpression(d.expr, tally);
+    if (raw === null) continue;
     totals.push({
       key: d.key,
       label: d.label,

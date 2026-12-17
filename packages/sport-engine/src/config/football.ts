@@ -197,7 +197,8 @@ export const footballConfig: SportConfig = {
       label: 'Shot Accuracy',
       format: 'percent',
       scope: 'player',
-      expr: 'shot_on_target / shot * 100',
+      // A goal is a shot on target the scorer never taps as one, so it joins both sides.
+      expr: '(shot_on_target + goal) / (shot + goal) * 100',
       tiers: ['ADVANCED'],
     },
     {
@@ -205,7 +206,7 @@ export const footballConfig: SportConfig = {
       label: 'Conversion',
       format: 'percent',
       scope: 'player',
-      expr: 'goal / shot * 100',
+      expr: 'goal / (shot + goal) * 100',
       tiers: ['ADVANCED'],
     },
   ],

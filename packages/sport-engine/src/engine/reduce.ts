@@ -23,9 +23,15 @@ function orderEvents(events: readonly MatchEvent[]): MatchEvent[] {
   });
 }
 
-function tierAllows(matchTier: StatTier, itemTier: StatTier): boolean {
+export function tierAllows(matchTier: StatTier, itemTier: StatTier): boolean {
   // ADVANCED matches surface everything; BASIC matches only surface BASIC items.
   return matchTier === 'ADVANCED' || itemTier === 'BASIC';
+}
+
+/** A derived stat whose tiers omit BASIC is advanced-only: it has no inputs in a BASIC match. */
+export function derivedStatAllowed(d: DerivedStatDef, matchTier: StatTier): boolean {
+  const advancedOnly = d.tiers ? !d.tiers.includes('BASIC') : false;
+  return !advancedOnly || matchTier === 'ADVANCED';
 }
 
 function bump(tally: Tally, key: string): void {
@@ -56,10 +62,9 @@ function buildStatValues(
 
   for (const d of derived) {
     if (d.scope !== scope) continue;
-    // A stat whose tiers omit BASIC is advanced-only; hide it in BASIC matches.
-    const advancedOnly = d.tiers ? !d.tiers.includes('BASIC') : false;
-    if (advancedOnly && matchTier !== 'ADVANCED') continue;
+    if (!derivedStatAllowed(d, matchTier)) continue;
     const raw = evaluateExpression(d.expr, tally);
+    if (raw === null) continue;
     values.push({
       key: d.key,
       label: d.label,
