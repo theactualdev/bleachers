@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { MembershipInfo } from '@bleachers/types';
+import { canEditAs } from './roles';
 
 interface OrgState {
   activeOrgId: string | null;
@@ -37,3 +38,6 @@ export const useActiveOrgId = () => useOrgStore((s) => s.activeOrgId);
 /** The caller's role in the active org, or null before `/api/me` has landed. */
 export const useActiveRole = () =>
   useOrgStore((s) => s.memberships.find((m) => m.orgId === s.activeOrgId)?.role ?? null);
+
+/** Whether the caller may change records in the active org (see `canEditAs`). */
+export const useCanEdit = () => canEditAs(useActiveRole());

@@ -21,9 +21,12 @@ import type {
   Team,
   TeamStats,
   TopScorer,
+  UpdateCompetitionInput,
+  UpdatePlayerInput,
+  UpdateTeamInput,
 } from '@bleachers/types';
 import type { SportConfig } from '@bleachers/sport-engine';
-import { apiGet, apiPatch, apiPost, API_URL, ApiError } from './api';
+import { apiDelete, apiGet, apiPatch, apiPost, API_URL, ApiError } from './api';
 import { supabase } from './supabase';
 import { useActiveOrgId, useOrgStore } from './org-store';
 
@@ -232,6 +235,75 @@ export function useCreateTeamPlayer(teamId: string) {
   });
 }
 
+// ── Edits ────────────────────────────────────────────────────────────────────
+// Team, player and competition names show up across many screens (match cards, timelines, tables,
+// top scorers), so an edit refreshes those lists org-wide rather than tracking every place by id.
+
+export function useUpdateTeam(teamId: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: UpdateTeamInput) => apiPatch<Team>(`/api/teams/${teamId}`, input),
+    onSuccess: (team) => {
+      qc.setQueryData<Team[]>(['teams', orgId], (old) =>
+        old?.map((t) => (t.id === team.id ? team : t)),
+      );
+      for (const key of ['teams', 'matches', 'match', 'standings', 'top-scorers']) {
+        qc.invalidateQueries({ queryKey: [key, orgId] });
+      }
+    },
+  });
+}
+
+/** Sets or clears (`null`) a player's shirt number on this team. */
+export function useSetJerseyNumber(teamId: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: { playerId: string; jerseyNumber: string | null }) =>
+      apiPost<RosterEntryWithPlayer>(`/api/teams/${teamId}/roster`, input),
+    onSuccess: (entry) => {
+      qc.setQueryData<RosterEntryWithPlayer[]>(['roster', orgId, teamId], (old) =>
+        old?.map((r) => (r.playerId === entry.playerId ? entry : r)),
+      );
+      qc.invalidateQueries({ queryKey: ['roster', orgId, teamId] });
+    },
+  });
+}
+
+/** Takes a player off this team. The player, their past matches and their stats all stay. */
+export function useRemoveFromRoster(teamId: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (playerId: string) =>
+      apiDelete<{ removed: true }>(`/api/teams/${teamId}/roster/${playerId}`),
+    onSuccess: (_res, playerId) => {
+      qc.setQueryData<RosterEntryWithPlayer[]>(['roster', orgId, teamId], (old) =>
+        old?.filter((r) => r.playerId !== playerId),
+      );
+      qc.invalidateQueries({ queryKey: ['roster', orgId, teamId] });
+    },
+  });
+}
+
+export function useUpdatePlayer(playerId: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: UpdatePlayerInput) => apiPatch<Player>(`/api/players/${playerId}`, input),
+    onSuccess: (player) => {
+      qc.setQueryData<Player[]>(['players', orgId], (old) =>
+        old?.map((p) => (p.id === player.id ? player : p)),
+      );
+      // Every roster embeds its players, so all of them, not only one team's.
+      for (const key of ['players', 'roster', 'top-scorers', 'player-career']) {
+        qc.invalidateQueries({ queryKey: [key, orgId] });
+      }
+    },
+  });
+}
+
 /** Season W/D/L, goals and form for one team. Counts COMPLETED matches only. */
 export const useTeamStats = (teamId: string) => {
   const orgId = useActiveOrgId();
@@ -428,5 +500,19 @@ export function useCreateCompetition() {
   return useMutation({
     mutationFn: (input: CreateCompetitionInput) => apiPost<Competition>('/api/competitions', input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['competitions', orgId] }),
+  });
+}
+
+export function useUpdateCompetition(id: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: UpdateCompetitionInput) =>
+      apiPatch<Competition>(`/api/competitions/${id}`, input),
+    onSuccess: (competition) => {
+      qc.setQueryData(['competition', orgId, id], competition);
+      qc.invalidateQueries({ queryKey: ['competitions', orgId] });
+      qc.invalidateQueries({ queryKey: ['competition', orgId, id] });
+    },
   });
 }

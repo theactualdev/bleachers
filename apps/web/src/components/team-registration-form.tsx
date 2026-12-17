@@ -16,6 +16,37 @@ import { cn } from '@/lib/utils';
 /** Shared swatch palette — also used by the (legacy) inline team form. */
 export const COLORS = ['#1E90FF', '#E23B3B', '#22C55E', '#F59E0B', '#8B5CF6', '#111827'];
 
+/** The team colour picker: one swatch per palette colour, the chosen one ringed. */
+export function ColourSwatches({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (colour: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-eyebrow text-ink-3 mb-2">Colour</p>
+      <div className="flex gap-2.5">
+        {COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => onChange(c)}
+            aria-label={`Colour ${c}`}
+            aria-pressed={value.toUpperCase() === c}
+            className={cn(
+              'ring-offset-canvas ease-spring h-8 w-8 rounded-full ring-offset-2 transition-all duration-200 active:scale-90',
+              value.toUpperCase() === c && 'ring-brand ring-2',
+            )}
+            style={{ backgroundColor: c }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const MAX_PLAYERS = 40;
 
 type PlayerRow = { name: string; jerseyNumber: string; photo: string | null };
@@ -95,24 +126,7 @@ export function TeamRegistrationForm({
             <ImagePicker value={logo} onChange={setLogo} label="Team logo" shape="square" />
           </div>
           <Input placeholder="Team name…" value={name} onChange={(e) => setName(e.target.value)} />
-          <div>
-            <p className="text-eyebrow text-ink-3 mb-2">Colour</p>
-            <div className="flex gap-2.5">
-              {COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  aria-label={`Colour ${c}`}
-                  className={cn(
-                    'ring-offset-canvas ease-spring h-8 w-8 rounded-full ring-offset-2 transition-all duration-200 active:scale-90',
-                    color === c && 'ring-brand ring-2',
-                  )}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-            </div>
-          </div>
+          <ColourSwatches value={color} onChange={setColor} />
           <Button className="w-full" disabled={!canContinue} onClick={() => setStep('squad')}>
             Next: squad <ChevronRight className="h-4 w-4" />
           </Button>

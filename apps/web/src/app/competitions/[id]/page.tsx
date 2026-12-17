@@ -1,7 +1,8 @@
 'use client';
 
-import { use } from 'react';
+import { use, useState } from 'react';
 import Link from 'next/link';
+import { Pencil } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
 import { useCompetition, useCompetitionMatches, useStandings, useTopScorers } from '@/lib/hooks';
@@ -10,6 +11,9 @@ import { StandingsTable } from '@/components/standings-table';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
+import { Button } from '@/components/ui/button';
+import { EditCompetitionSheet } from '@/components/edit-sheets';
+import { useCanEdit } from '@/lib/org-store';
 
 /** `ROUND_ROBIN` → `Round robin`. Enum values are never shown raw. */
 function sentence(value: string): string {
@@ -22,6 +26,8 @@ function CompetitionDetail({ id }: { id: string }) {
   const { data: standings } = useStandings(id);
   const { data: scorers } = useTopScorers(id);
   const { data: matches } = useCompetitionMatches(id);
+  const canEdit = useCanEdit();
+  const [editing, setEditing] = useState(false);
 
   if (isError && !competition) {
     return (
@@ -62,13 +68,25 @@ function CompetitionDetail({ id }: { id: string }) {
     <>
       <PageHeader title="Competition" />
       <div className="space-y-4 px-4 py-2">
-        <div>
-          <h1 className="font-display text-ink-1 text-2xl font-bold tracking-tight">
-            {competition.name}
-          </h1>
-          <p className="text-ink-3 text-sm">
-            {sentence(competition.format)} · {sentence(competition.sport)}
-          </p>
+        <div className="flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-ink-1 truncate text-2xl font-bold tracking-tight">
+              {competition.name}
+            </h1>
+            <p className="text-ink-3 text-sm">
+              {sentence(competition.format)} · {sentence(competition.sport)}
+            </p>
+          </div>
+          {canEdit && (
+            <Button
+              variant="glass"
+              size="icon"
+              aria-label="Edit competition"
+              onClick={() => setEditing(true)}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
         </div>
 
         {isLeague && (
@@ -154,6 +172,12 @@ function CompetitionDetail({ id }: { id: string }) {
           />
         )}
       </div>
+
+      <EditCompetitionSheet
+        competition={competition}
+        open={editing}
+        onClose={() => setEditing(false)}
+      />
     </>
   );
 }

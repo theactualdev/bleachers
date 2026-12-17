@@ -16,6 +16,10 @@ loadEnv({ path: path.resolve(__dirname, '../../.env') });
 const AUTH_DIR = path.resolve(__dirname, '../.auth');
 export const STATE_FILE = path.join(AUTH_DIR, 'user.json');
 export const META_FILE = path.join(AUTH_DIR, 'user-meta.json');
+/** A second fresh user for the editing spec, so it can make teams without touching the wizard's
+ *  "starts with zero teams" account while both run in parallel. */
+export const EDITOR_STATE_FILE = path.join(AUTH_DIR, 'editor.json');
+export const EDITOR_META_FILE = path.join(AUTH_DIR, 'editor-meta.json');
 
 /**
  * The hosted auth admin API can return transient errors — mirrors
@@ -34,7 +38,7 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
   throw lastError;
 }
 
-setup('authenticate as a fresh e2e user', async () => {
+async function signInFreshUser(label: string, stateFile: string, metaFile: string) {
   const admin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
@@ -44,7 +48,7 @@ setup('authenticate as a fresh e2e user', async () => {
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
 
-  const email = `e2e-wizard-${randomUUID()}@bleachers.test`;
+  const email = `e2e-${label}-${randomUUID()}@bleachers.test`;
 
   // Confirmed user — the DB signup trigger creates its personal org, so the wizard sees a
   // zero-team, single-org account with no manual seeding.
@@ -76,7 +80,7 @@ setup('authenticate as a fresh e2e user', async () => {
 
   fs.mkdirSync(AUTH_DIR, { recursive: true });
   fs.writeFileSync(
-    STATE_FILE,
+    stateFile,
     JSON.stringify({
       cookies: [],
       origins: [
@@ -89,5 +93,11 @@ setup('authenticate as a fresh e2e user', async () => {
   );
   // Kept alongside the storageState so the teardown project can delete this exact user without
   // re-deriving anything from the session token.
-  fs.writeFileSync(META_FILE, JSON.stringify({ id: user.id, email }));
-});
+  fs.writeFileSync(metaFile, JSON.stringify({ id: user.id, email }));
+}
+
+setup('authenticate as a fresh e2e user', () => signInFreshUser('wizard', STATE_FILE, META_FILE));
+
+setup('authenticate a fresh e2e editor', () =>
+  signInFreshUser('editor', EDITOR_STATE_FILE, EDITOR_META_FILE),
+);

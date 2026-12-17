@@ -25,7 +25,7 @@ import { Lineups } from '@/components/lineups';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { API_URL, ApiError } from '@/lib/api';
-import { useActiveRole } from '@/lib/org-store';
+import { useCanEdit } from '@/lib/org-store';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { formatClock, formatMinute } from '@/lib/utils';
 
@@ -40,8 +40,7 @@ function MatchDetail({ id }: { id: string }) {
   // The hook is enabled-guarded on a falsy id, so an unlinked match makes no request.
   const { data: competition } = useCompetition(match?.competitionId ?? '');
   const now = useNow(match?.status === 'LIVE');
-  const role = useActiveRole();
-  const canEdit = role === 'SCORER' || role === 'OWNER';
+  const canEdit = useCanEdit();
 
   if (isError && !match) {
     return (

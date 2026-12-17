@@ -8,7 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 loadEnv({ path: path.resolve(__dirname, '../../../api/.env') });
 
-const META_FILE = path.resolve(__dirname, '../.auth/user-meta.json');
+// One per fresh user auth.setup.ts signs in (the wizard's and the editor's).
+const META_FILES = ['user-meta.json', 'editor-meta.json'].map((f) =>
+  path.resolve(__dirname, '../.auth', f),
+);
 
 async function withRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
   let lastError: unknown;
@@ -23,10 +26,14 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
   throw lastError;
 }
 
-/** Deletes the fresh user `auth.setup.ts` created, so e2e runs don't accumulate auth users. */
+/** Deletes the fresh users `auth.setup.ts` created, so e2e runs don't accumulate auth users. */
 export default async function globalTeardown() {
-  if (!fs.existsSync(META_FILE)) return;
-  const { id } = JSON.parse(fs.readFileSync(META_FILE, 'utf-8')) as { id: string; email: string };
+  for (const metaFile of META_FILES) await deleteTestUser(metaFile);
+}
+
+async function deleteTestUser(metaFile: string) {
+  if (!fs.existsSync(metaFile)) return;
+  const { id } = JSON.parse(fs.readFileSync(metaFile, 'utf-8')) as { id: string; email: string };
 
   const admin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -48,6 +55,6 @@ export default async function globalTeardown() {
       e instanceof Error ? e.message : e,
     );
   } finally {
-    fs.rmSync(META_FILE, { force: true });
+    fs.rmSync(metaFile, { force: true });
   }
 }

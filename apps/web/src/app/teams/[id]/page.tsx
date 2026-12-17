@@ -2,7 +2,8 @@
 
 import { use, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { UserPlus } from 'lucide-react';
+import { Pencil, UserPlus } from 'lucide-react';
+import type { RosterEntryWithPlayer } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
 import {
@@ -16,6 +17,8 @@ import {
   useTeamStats,
 } from '@/lib/hooks';
 import { ApiError } from '@/lib/api';
+import { useCanEdit } from '@/lib/org-store';
+import { EditTeamSheet, RosterEntrySheet } from '@/components/edit-sheets';
 import { FormStrip } from '@/components/form-strip';
 import { MatchCard } from '@/components/match-card';
 import { Avatar } from '@/components/ui/avatar';
@@ -97,6 +100,9 @@ function TeamProfile({ id }: { id: string }) {
   const add = useAddToRoster(id);
   const { data: seasonStats } = useTeamStats(id);
   const { data: teamMatches } = useTeamMatches(id);
+  const canEdit = useCanEdit();
+  const [editingTeam, setEditingTeam] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<RosterEntryWithPlayer | null>(null);
 
   // Results are finished matches; fixtures are everything still to come or in
   // progress. Both newest-first, which is how a club page is read.
@@ -155,9 +161,19 @@ function TeamProfile({ id }: { id: string }) {
             className="h-12 w-2 shrink-0 rounded-full"
             style={{ backgroundColor: (team?.colors as { primary: string })?.primary ?? '#888' }}
           />
-          <h1 className="font-display text-ink-1 text-2xl font-bold tracking-tight">
+          <h1 className="font-display text-ink-1 min-w-0 flex-1 truncate text-2xl font-bold tracking-tight">
             {team?.name ?? 'Team'}
           </h1>
+          {canEdit && team && (
+            <Button
+              variant="glass"
+              size="icon"
+              aria-label="Edit team"
+              onClick={() => setEditingTeam(true)}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
         </div>
 
         {seasonStats && seasonStats.played > 0 && (
@@ -186,18 +202,23 @@ function TeamProfile({ id }: { id: string }) {
           </Card>
         )}
 
-        <Select
-          value=""
-          options={options}
-          placeholder="Add player to roster…"
-          emptyLabel={
-            players && players.length ? 'Everyone is already on this team' : 'No players yet'
-          }
-          aria-label="Add player to roster"
-          onChange={onAdd}
-        />
+        {/* Viewers read the squad; only scorers and owners change it. */}
+        {canEdit && (
+          <>
+            <Select
+              value=""
+              options={options}
+              placeholder="Add player to roster…"
+              emptyLabel={
+                players && players.length ? 'Everyone is already on this team' : 'No players yet'
+              }
+              aria-label="Add player to roster"
+              onChange={onAdd}
+            />
 
-        <NewPlayerForm teamId={id} />
+            <NewPlayerForm teamId={id} />
+          </>
+        )}
 
         {isLoading ? (
           <div className="space-y-2">
@@ -211,25 +232,39 @@ function TeamProfile({ id }: { id: string }) {
           <EmptyState title="Empty roster" hint="Add players above to build this team." />
         ) : (
           <div className="flex flex-col gap-2.5">
-            {/* flex + gap for the same reason as the teams and players lists:
-                `space-y` sets margin-top, which has no effect on the inline
-                <a> that Link renders. */}
+            {/* The row opens the player; the pencil beside it (a sibling, since a button
+                can't sit inside a link) edits their place on this team. */}
             {sortedRoster.map((r) => {
               const pending = r.id.startsWith('optimistic-');
               return (
-                <Link key={r.id} href={`/players/${r.playerId}`}>
-                  <Card
-                    className={`flex items-center gap-3 p-3 transition-opacity ${pending ? 'opacity-60' : ''}`}
+                <Card
+                  key={r.id}
+                  className={`flex items-center gap-1 pr-2 transition-opacity ${pending ? 'opacity-60' : ''}`}
+                >
+                  <Link
+                    href={`/players/${r.playerId}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 p-3"
                   >
                     <Avatar src={r.player.photo} name={r.player.name} size="sm" />
-                    <span className="text-ink-1 font-semibold">{r.player.name}</span>
+                    <span className="text-ink-1 truncate font-semibold">{r.player.name}</span>
                     {r.jerseyNumber && (
-                      <span className="text-ink-3 ml-auto text-sm font-semibold">
+                      <span className="text-ink-3 ml-auto shrink-0 text-sm font-semibold">
                         #{r.jerseyNumber}
                       </span>
                     )}
-                  </Card>
-                </Link>
+                  </Link>
+                  {canEdit && !pending && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0"
+                      aria-label={`Edit ${r.player.name}`}
+                      onClick={() => setEditingEntry(r)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
+                </Card>
               );
             })}
           </div>
@@ -257,6 +292,16 @@ function TeamProfile({ id }: { id: string }) {
           </div>
         )}
       </div>
+
+      {team && (
+        <EditTeamSheet team={team} open={editingTeam} onClose={() => setEditingTeam(false)} />
+      )}
+      <RosterEntrySheet
+        teamId={id}
+        teamName={team?.name ?? ''}
+        entry={editingEntry}
+        onClose={() => setEditingEntry(null)}
+      />
     </>
   );
 }
