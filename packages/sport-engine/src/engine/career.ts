@@ -15,23 +15,30 @@ import { derivedStatAllowed, tierAllows } from './reduce.js';
  * summed tallies. Phase 1 assumes a single sport per call — multi-sport careers group by sport
  * upstream and call this once per sport.
  *
- * `tier` is the highest tier among the player's matches. A player who has only played BASIC
- * matches has never had a shot, save or foul recorded, so those columns (and the ratios built on
- * them) are left out rather than shown as zeros.
+ * `advancedMatchIds` are the player's matches recorded at the ADVANCED tier, the only ones where
+ * shots, saves and fouls are tapped. With none, those columns (and the ratios built on them) are
+ * left out rather than shown as zeros. With some, the ratios are worked out from those matches
+ * alone: a goal from a BASIC match has no recorded attempts beside it, so letting it into a
+ * conversion rate would inflate it.
  */
 export function aggregatePlayerCareer(
   config: SportConfig,
   playerId: string,
   events: readonly MatchEvent[],
   appearances: number,
-  tier: StatTier,
+  advancedMatchIds: ReadonlySet<string>,
 ): PlayerCareerStats {
   const eventTypeById = new Map(config.eventTypes.map((e) => [e.id, e]));
+  const tier: StatTier = advancedMatchIds.size > 0 ? 'ADVANCED' : 'BASIC';
   const tally: Record<string, number> = {};
+  const advancedTally: Record<string, number> = {};
 
   for (const ev of events) {
     if (ev.voided || ev.playerId !== playerId) continue;
     tally[ev.type] = (tally[ev.type] ?? 0) + 1;
+    if (advancedMatchIds.has(ev.matchId)) {
+      advancedTally[ev.type] = (advancedTally[ev.type] ?? 0) + 1;
+    }
   }
 
   const totals: StatValue[] = [];
@@ -53,7 +60,8 @@ export function aggregatePlayerCareer(
 
   for (const d of config.derivedStats.filter((s) => s.scope === 'player')) {
     if (!derivedStatAllowed(d, tier)) continue;
-    const raw = evaluateExpression(d.expr, tally);
+    const advancedOnly = !derivedStatAllowed(d, 'BASIC');
+    const raw = evaluateExpression(d.expr, advancedOnly ? advancedTally : tally);
     if (raw === null) continue;
     totals.push({
       key: d.key,

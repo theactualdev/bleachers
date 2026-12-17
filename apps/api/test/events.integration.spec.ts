@@ -34,6 +34,7 @@ describe('Events + Statistics (integration)', () => {
   let p2 = '';
   let matchId = '';
   let advancedMatchId = '';
+  let scheduledMatchId = '';
   const shotId = randomUUID();
 
   beforeAll(async () => {
@@ -83,7 +84,7 @@ describe('Events + Statistics (integration)', () => {
 
   afterAll(async () => {
     // If beforeAll failed before creating anything, skip cleanup of never-created rows.
-    const matchIds = [matchId, advancedMatchId].filter(Boolean);
+    const matchIds = [matchId, advancedMatchId, scheduledMatchId].filter(Boolean);
     if (matchIds.length > 0) {
       await prisma.event.deleteMany({ where: { matchId: { in: matchIds } } });
       await prisma.matchLineup.deleteMany({ where: { matchId: { in: matchIds } } });
@@ -211,6 +212,23 @@ describe('Events + Statistics (integration)', () => {
     expect(keys).not.toContain('goal_conversion');
   });
 
+  it("doesn't count an ADVANCED match the player is only named in until it's played", async () => {
+    if (!scheduledMatchId) {
+      const scheduled = await matches.create(userId, orgId, {
+        sport: 'FOOTBALL',
+        homeTeamId,
+        awayTeamId,
+        statTier: 'ADVANCED',
+        startNow: false,
+        homeLineup: [{ playerId: p1, isStarter: true }],
+        awayLineup: [{ playerId: p2, isStarter: true }],
+      });
+      scheduledMatchId = scheduled.id;
+    }
+    const career = await stats.playerCareer(userId, p1, 'FOOTBALL');
+    expect(career.totals.map((t) => t.key)).not.toContain('shot');
+  });
+
   it('counts shots once the player has played an ADVANCED match', async () => {
     // Created once and recorded under a fixed id, so a retried run doesn't add a second match.
     if (!advancedMatchId) {
@@ -237,8 +255,10 @@ describe('Events + Statistics (integration)', () => {
 
     const career = await stats.playerCareer(userId, p1, 'FOOTBALL');
     expect(career.totals.find((t) => t.key === 'shot')?.value).toBe(1);
-    // 1 goal (from the BASIC match) out of 2 attempts: the shot and the goal itself.
-    expect(career.totals.find((t) => t.key === 'goal_conversion')?.value).toBe(50);
+    // Ratios come from the ADVANCED match alone: one attempt, no goal. The BASIC match's goal
+    // counts in the goal total, but nobody tapped its attempts, so it stays out of the rate.
+    expect(career.totals.find((t) => t.key === 'goal')?.value).toBe(1);
+    expect(career.totals.find((t) => t.key === 'goal_conversion')?.value).toBe(0);
   });
 
   it('refuses to void an event once the match is over', async () => {

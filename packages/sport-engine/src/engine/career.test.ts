@@ -22,10 +22,13 @@ function goal(matchId: string, playerId: string, voided = false, type = 'goal'):
   };
 }
 
+/** No ADVANCED matches. */
+const NONE: ReadonlySet<string> = new Set();
+
 describe('aggregatePlayerCareer', () => {
   it('sums totals across matches and computes per-game averages', () => {
     const events = [goal('m1', 'p1'), goal('m2', 'p1'), goal('m2', 'p1'), goal('m1', 'p2')];
-    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 2, 'BASIC');
+    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 2, NONE);
     const goals = career.totals.find((s) => s.key === 'goal')!;
     expect(goals.value).toBe(3);
     const perGame = career.averages.find((s) => s.key === 'goal_per_game')!;
@@ -35,12 +38,12 @@ describe('aggregatePlayerCareer', () => {
 
   it('excludes voided events', () => {
     const events = [goal('m1', 'p1'), goal('m1', 'p1', true)];
-    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 1, 'BASIC');
+    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 1, NONE);
     expect(career.totals.find((s) => s.key === 'goal')!.value).toBe(1);
   });
 
   it('shows only what BASIC matches record when the player has played no ADVANCED match', () => {
-    const career = aggregatePlayerCareer(footballConfig, 'p1', [goal('m1', 'p1')], 1, 'BASIC');
+    const career = aggregatePlayerCareer(footballConfig, 'p1', [goal('m1', 'p1')], 1, NONE);
     const keys = career.totals.map((s) => s.key);
     expect(keys).toContain('goal');
     expect(keys).toContain('yellow_card');
@@ -55,9 +58,21 @@ describe('aggregatePlayerCareer', () => {
 
   it('counts goals as shots on target in an ADVANCED career', () => {
     const events = [goal('m1', 'p1'), goal('m1', 'p1', false, 'shot')];
-    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 1, 'ADVANCED');
+    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 1, new Set(['m1']));
     expect(career.totals.find((s) => s.key === 'goal_conversion')!.value).toBe(50);
     expect(career.totals.find((s) => s.key === 'shot_accuracy')!.value).toBe(50);
+  });
+
+  it('works out shot ratios from ADVANCED matches only', () => {
+    // Five goals in a BASIC match, where nobody taps shots; then 1 goal from 5 attempts in an
+    // ADVANCED one. The BASIC goals count in the goal total but can't take part in a ratio.
+    const basicGoals = [1, 2, 3, 4, 5].map((n) => ({ ...goal('basic', 'p1'), id: `bg${n}` }));
+    const shots = [1, 2, 3, 4].map((n) => ({ ...goal('adv', 'p1', false, 'shot'), id: `s${n}` }));
+    const events = [...basicGoals, ...shots, goal('adv', 'p1')];
+    const career = aggregatePlayerCareer(footballConfig, 'p1', events, 2, new Set(['adv']));
+    expect(career.totals.find((s) => s.key === 'goal')!.value).toBe(6);
+    expect(career.totals.find((s) => s.key === 'goal_conversion')!.value).toBe(20);
+    expect(career.totals.find((s) => s.key === 'shot_accuracy')!.value).toBe(20);
   });
 });
 

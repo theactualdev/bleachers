@@ -60,9 +60,10 @@ export class StatisticsService {
     const appearanceIds = new Set<string>(lineupMatches.map((l) => l.matchId));
     for (const e of events) appearanceIds.add(e.matchId);
 
-    // One ADVANCED match is enough for shots, saves and fouls to mean something in a career.
-    const advancedMatch = await this.prisma.match.findFirst({
-      where: { id: { in: [...appearanceIds] }, statTier: 'ADVANCED' },
+    // The ADVANCED matches that have kicked off: where shots, saves and fouls were tapped. A
+    // scheduled one the player is only named in hasn't recorded anything yet.
+    const advancedMatches = await this.prisma.match.findMany({
+      where: { id: { in: [...appearanceIds] }, statTier: 'ADVANCED', status: { not: 'SCHEDULED' } },
       select: { id: true },
     });
 
@@ -71,7 +72,7 @@ export class StatisticsService {
       playerId,
       events.map(toEvent),
       appearanceIds.size,
-      advancedMatch ? 'ADVANCED' : 'BASIC',
+      new Set(advancedMatches.map((m) => m.id)),
     );
   }
 
