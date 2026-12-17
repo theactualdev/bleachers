@@ -35,6 +35,23 @@ async function completeIdentityStep(page: Page, teamName: string) {
   }).toPass({ timeout: 20_000 });
 }
 
+/**
+ * "Create team" is a one-shot. Once a team is made, the form starts over for the next team (or
+ * gives way to the pickers) and the button is gone, while the refetch that moves the wizard on can
+ * take seconds. So tap again only while the button is still showing, which means the tap never
+ * landed, and otherwise keep waiting. Re-tapping regardless is how the old form, stuck on its
+ * squad step, made a duplicate team.
+ */
+async function createTeam(page: Page, confirm: () => Promise<void>) {
+  const button = page.getByRole('button', { name: 'Create team', exact: true });
+  await expect(async () => {
+    if ((await button.isVisible()) && (await button.isEnabled())) {
+      await button.click({ timeout: 2_000 });
+    }
+    await confirm();
+  }).toPass({ timeout: 30_000 });
+}
+
 /** A goal for one side with no scorer named (the "Team event" button), skipping the assist. */
 async function recordTeamGoal(page: Page, side: 0 | 1) {
   await page.getByRole('button', { name: 'Team event' }).nth(side).click();
@@ -64,7 +81,7 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
   await expect(page.getByPlaceholder('Team name…')).toBeVisible();
 
   await completeIdentityStep(page, 'E2E Home FC');
-  await clickUntil(page, 'Create team', () =>
+  await createTeam(page, () =>
     expect(page.getByText('Create your second team')).toBeVisible({ timeout: 5_000 }),
   );
 
@@ -83,7 +100,7 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
     .locator('xpath=following-sibling::*[1]');
 
   // Two teams: pickers replace the registration form.
-  await clickUntil(page, 'Create team', () =>
+  await createTeam(page, () =>
     expect(homeSection.getByRole('button', { name: 'E2E Home FC' })).toBeVisible({
       timeout: 5_000,
     }),
@@ -108,9 +125,11 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
   // compile for the first time, so this isn't a "click, retry until it lands" unit like
   // the earlier steps — a slow-but-successful navigation racing a short waitForURL would
   // make a retried click find nothing (the button, and the whole step, is gone once we've
-  // navigated away), not recover. Click once and give the navigation itself room to be slow.
+  // navigated away), not recover. Click once and give the navigation itself room to be slow:
+  // with other specs compiling routes on the same dev server, its compile queue alone has
+  // held the live page past 30s.
   await page.getByRole('button', { name: 'Start match now' }).click();
-  await page.waitForURL(/\/matches\/[^/]+\/live$/, { timeout: 30_000 });
+  await page.waitForURL(/\/matches\/[^/]+\/live$/, { timeout: 60_000 });
 
   // The live scoreboard renders each team's name in more than one place (scoreboard + team
   // panel header), so scope to "present at least once" rather than a single unique match.

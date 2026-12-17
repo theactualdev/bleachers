@@ -11,6 +11,10 @@ import { type APIRequestContext, expect, request, test } from '@playwright/test'
  * Each test makes its own data straight through the API, then does the edit in the UI.
  */
 
+// Like the wizard's: the dev server compiles a route on its first visit, which alone has taken
+// 45s on a cold server, before the test has done anything.
+test.describe.configure({ timeout: 120_000 });
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATE_FILE = path.resolve(__dirname, '.auth/editor.json');
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
