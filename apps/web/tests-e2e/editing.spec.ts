@@ -35,6 +35,46 @@ test('a scorer renames and recolours a team', async ({ page }) => {
   expect(saved?.colors.primary).toBe('#E23B3B');
 });
 
+// A 1×1 PNG: enough for the cropper to open on.
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('cropping a new logo happens on top of the team sheet', async ({ page }) => {
+  const { team } = await registerTeam('Crop Me FC', []);
+
+  await page.goto(`/teams/${team.id}`);
+  await page.getByRole('button', { name: 'Edit team' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Edit team' });
+  const save = sheet.getByRole('button', { name: 'Save' });
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport();
+
+  /** The text of the button a tap at the middle of Save would actually land on. */
+  const buttonOverSave = async () => {
+    const box = (await save.boundingBox())!;
+    return page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent?.trim() ?? null,
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+  };
+  expect(await buttonOverSave()).toBe('Save');
+
+  await sheet
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PIXEL });
+  const cropper = page.getByRole('dialog', { name: 'Crop photo' });
+  await expect(cropper).toBeVisible();
+  // The cropper covers the sheet: its Save can't be tapped mid-crop.
+  expect(await buttonOverSave()).not.toBe('Save');
+
+  // Escape backs out of the crop only, back to the sheet.
+  await page.keyboard.press('Escape');
+  await expect(cropper).toBeHidden();
+  await expect(sheet).toBeVisible();
+});
+
 test('a scorer changes a shirt number and takes a player off the team', async ({ page }) => {
   const { api, team } = await registerTeam('Squad FC', [
     { name: 'Ade Bello', jerseyNumber: '4' },

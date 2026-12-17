@@ -9,8 +9,10 @@ import { AnimatePresence, motion } from 'framer-motion';
  *
  * Portalled to <body>, like ImagePicker's cropper and for the same reason: a `.glass` ancestor
  * (backdrop-filter) would otherwise become the containing block for its `fixed` positioning.
- * Escape and the backdrop close it. Focus starts on `initialFocus` (or the sheet itself) and goes
- * back to whatever had it, usually the button that opened the sheet, when it closes.
+ * Escape and the backdrop close it; Escape only while it's the topmost dialog, so a dialog opened
+ * from inside it (the photo cropper) closes on its own first. Focus starts on `initialFocus` (or
+ * the sheet itself) and goes back to whatever had it, usually the button that opened the sheet,
+ * when it closes.
  */
 export function Sheet({
   open,
@@ -43,7 +45,10 @@ export function Sheet({
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     (initialFocus?.current ?? panelRef.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key !== 'Escape') return;
+      // Dialogs portal to <body> in the order they open, so the last one is on top.
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs[dialogs.length - 1] === panelRef.current) onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {

@@ -62,6 +62,17 @@ export function ImagePicker({
     if (inputRef.current) inputRef.current.value = '';
   }, [objectUrl]);
 
+  // Escape backs out of the crop, as the backdrop does, but not mid-upload.
+  const uploading = upload.isPending;
+  useEffect(() => {
+    if (!open || uploading) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, uploading, closeModal]);
+
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -133,8 +144,9 @@ export function ImagePicker({
           <AnimatePresence>
             {open && (
               <>
+                {/* Above Sheet's z-40/z-50: the picker is often opened from inside an edit sheet. */}
                 <motion.div
-                  className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+                  className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
@@ -147,7 +159,7 @@ export function ImagePicker({
                   half a screen down. `pointer-events-none` lets clicks fall
                   through to the backdrop behind it.
                 */}
-                <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+                <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center p-4">
                   <motion.div
                     // Capped and scrollable so the cropper, zoom and buttons
                     // stay reachable on short screens.
