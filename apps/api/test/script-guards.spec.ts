@@ -20,6 +20,11 @@ describe('isProductionProject', () => {
     expect(isProductionProject(projectUrl(OTHER_REF))).toBe(false);
   });
 
+  it('recognises production whatever the letter case, since hosts are case-insensitive', () => {
+    expect(isProductionProject(projectUrl(PROD_PROJECT_REF).toUpperCase())).toBe(true);
+    expect(isProductionProject(pooler(PROD_PROJECT_REF.toUpperCase()))).toBe(true);
+  });
+
   it('passes an empty value', () => {
     expect(isProductionProject('')).toBe(false);
   });
