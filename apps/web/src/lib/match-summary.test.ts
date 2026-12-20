@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchHeadline, matchShareText } from './match-summary';
+import { matchHeadline, matchPreviewDescription, matchShareText } from './match-summary';
 
 const base = { homeName: 'Harbour FC', awayName: 'Union Athletic', homeScore: 1, awayScore: 1 };
 
@@ -40,6 +40,26 @@ describe('matchShareText', () => {
     );
     expect(matchShareText({ ...base, status: 'ABANDONED' })).toBe(
       'Harbour FC v Union Athletic was abandoned at 1–1.',
+    );
+  });
+});
+
+describe('matchPreviewDescription', () => {
+  it('says what opening the link gets you at each stage of the match', () => {
+    expect(matchPreviewDescription({ ...base, status: 'SCHEDULED' })).toBe(
+      'Follow the match live on Bleachers: goals and line-ups as they happen.',
+    );
+    expect(matchPreviewDescription({ ...base, status: 'LIVE' })).toBe(
+      'Live now: goals, timeline and line-ups as they happen, on Bleachers.',
+    );
+    expect(matchPreviewDescription({ ...base, status: 'PAUSED' })).toBe(
+      'Live now: goals, timeline and line-ups as they happen, on Bleachers.',
+    );
+    expect(matchPreviewDescription({ ...base, status: 'COMPLETED' })).toBe(
+      'Full time. Goals, timeline and line-ups on Bleachers.',
+    );
+    expect(matchPreviewDescription({ ...base, status: 'ABANDONED' })).toBe(
+      'This match was abandoned. Its timeline and line-ups are on Bleachers.',
     );
   });
 });

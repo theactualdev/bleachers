@@ -47,7 +47,7 @@ export async function clubApi(stateFile = EDITOR_STATE) {
 
 export async function send<T>(
   api: { ctx: APIRequestContext; orgId: string },
-  method: 'get' | 'post',
+  method: 'get' | 'post' | 'patch',
   url: string,
   data?: unknown,
 ): Promise<T> {

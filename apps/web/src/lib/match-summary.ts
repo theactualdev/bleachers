@@ -47,3 +47,18 @@ export function matchShareText(m: MatchSummary): string {
       return `${fixture(m)} was abandoned at ${m.homeScore}–${m.awayScore}.`;
   }
 }
+
+/** The line under a link preview's title: what opening the link gets you. */
+export function matchPreviewDescription(m: MatchSummary): string {
+  switch (m.status) {
+    case 'SCHEDULED':
+      return 'Follow the match live on Bleachers: goals and line-ups as they happen.';
+    case 'LIVE':
+    case 'PAUSED':
+      return 'Live now: goals, timeline and line-ups as they happen, on Bleachers.';
+    case 'COMPLETED':
+      return 'Full time. Goals, timeline and line-ups on Bleachers.';
+    case 'ABANDONED':
+      return 'This match was abandoned. Its timeline and line-ups are on Bleachers.';
+  }
+}

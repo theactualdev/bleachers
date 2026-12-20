@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Sport, MatchStatus } from '@bleachers/types';
@@ -31,10 +33,30 @@ interface PublicOrgProfile {
   recentMatches: PublicMatchRow[];
 }
 
-async function getOrg(slug: string): Promise<PublicOrgProfile | null> {
+// Cached per request: the metadata and the page both need it.
+const getOrg = cache(async (slug: string): Promise<PublicOrgProfile | null> => {
   const res = await fetch(`${API_URL}/api/public/orgs/${slug}`, { cache: 'no-store' });
   if (!res.ok) return null;
   return res.json();
+});
+
+/** What a messaging app shows for a shared club link: the club's own name, not just "Bleachers". */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const data = await getOrg(slug);
+  if (!data) return { title: 'Club' };
+  const title = data.org.name;
+  const description = `Results, fixtures and teams for ${data.org.name}, on Bleachers.`;
+  return {
+    title,
+    description,
+    openGraph: { type: 'website', siteName: 'Bleachers', locale: 'en_GB', title, description },
+    twitter: { card: 'summary_large_image', title, description },
+  };
 }
 
 /** Team logo, or the team-coloured swatch `Avatar` renders when there's no logo. */
