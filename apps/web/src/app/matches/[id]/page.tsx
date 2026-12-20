@@ -2,7 +2,7 @@
 
 import { use } from 'react';
 import Link from 'next/link';
-import { Download, Play, Share2 } from 'lucide-react';
+import { Download, ExternalLink, Play } from 'lucide-react';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
 import type { Sport, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
@@ -16,6 +16,7 @@ import {
   useSetMatchCompetition,
 } from '@/lib/hooks';
 import { Scoreboard } from '@/components/scoring/scoreboard';
+import { ShareButton } from '@/components/share-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/misc';
@@ -25,6 +26,7 @@ import { Lineups } from '@/components/lineups';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { API_URL, ApiError } from '@/lib/api';
+import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
 import { useCanEdit } from '@/lib/org-store';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { formatClock, formatMinute } from '@/lib/utils';
@@ -77,6 +79,14 @@ function MatchDetail({ id }: { id: string }) {
   const awayColors = match.awayTeam.colors as TeamColors;
   const homeColor = homeColors.primary;
   const awayColor = awayColors.primary;
+  // What Share sends with the link: the score as it stands.
+  const summary: MatchSummary = {
+    homeName: match.homeTeam.name,
+    awayName: match.awayTeam.name,
+    homeScore: stats?.score[0] ?? 0,
+    awayScore: stats?.score[1] ?? 0,
+    status: match.status,
+  };
 
   return (
     <>
@@ -132,17 +142,29 @@ function MatchDetail({ id }: { id: string }) {
               </Button>
             </Link>
           )}
-          <Link href={`/m/${id}`} target="_blank" className="flex-1">
-            <Button variant="glass" className="w-full">
-              <Share2 className="h-4 w-4" /> Public
-            </Button>
-          </Link>
+          <div className="flex-1">
+            <ShareButton
+              path={`/m/${id}`}
+              title={matchHeadline(summary)}
+              text={matchShareText(summary)}
+              label="Share"
+              variant="glass"
+              className="w-full"
+            />
+          </div>
           <a href={`${API_URL}/api/public/matches/${id}/export.csv`} className="flex-1">
             <Button variant="glass" className="w-full">
               <Download className="h-4 w-4" /> CSV
             </Button>
           </a>
         </div>
+        <Link
+          href={`/m/${id}`}
+          target="_blank"
+          className="text-ink-3 hover:text-ink-1 -mt-1 flex items-center justify-center gap-1.5 text-xs"
+        >
+          See the public page parents get <ExternalLink className="h-3 w-3" />
+        </Link>
 
         {canEdit && (
           <CompetitionField matchId={id} sport={match.sport} competitionId={match.competitionId} />

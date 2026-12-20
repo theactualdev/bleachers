@@ -6,8 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  * @bleachers/api dev`). The public-match and auth specs need no signed-in session. `wizard.spec.ts`
  * runs authenticated: the `setup` project (`tests-e2e/setup/auth.setup.ts`) creates a fresh
  * Supabase user via the admin API and writes its session into a storageState file that only the
- * `wizard` project consumes; `editing.spec.ts` and `live.spec.ts` get a second fresh user the
- * same way, in the `editing` project, plus a third the live spec invites in as a viewer.
+ * `wizard` project consumes; `editing.spec.ts`, `live.spec.ts` and `sharing.spec.ts` get a second
+ * fresh user the same way, in the `editing` project, plus a third the live spec invites in as a viewer.
  * `globalTeardown` deletes all three again once the run finishes.
  */
 export default defineConfig({
@@ -28,7 +28,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: /(wizard|editing|live)\.spec\.ts/,
+      testIgnore: /(wizard|editing|live|sharing)\.spec\.ts/,
     },
     {
       name: 'wizard',
@@ -41,7 +41,7 @@ export default defineConfig({
       name: 'editing',
       use: { ...devices['Desktop Chrome'], storageState: './tests-e2e/.auth/editor.json' },
       dependencies: ['setup'],
-      testMatch: /(editing|live)\.spec\.ts/,
+      testMatch: /(editing|live|sharing)\.spec\.ts/,
     },
   ],
   webServer: {

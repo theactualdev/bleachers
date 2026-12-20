@@ -3,7 +3,7 @@
 import { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Flag, Pause, Play, RotateCcw, Share2, XCircle } from 'lucide-react';
+import { ArrowLeft, Flag, Pause, Play, RotateCcw, XCircle } from 'lucide-react';
 import type { ChainPrompt, SportConfig } from '@bleachers/sport-engine';
 import {
   canRecordInteractive,
@@ -15,6 +15,7 @@ import {
 import type { MatchEvent, MatchSide, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { useMatch, useMatchClock, usePlayers } from '@/lib/hooks';
+import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
 import { useActiveRole } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
 import { isInPlay, useNow } from '@/lib/use-now';
@@ -23,6 +24,7 @@ import { Scoreboard } from '@/components/scoring/scoreboard';
 import { EventPicker } from '@/components/scoring/event-picker';
 import { ChainDialog, type ChainPlayer } from '@/components/scoring/chain-dialog';
 import { RemoveEventSheet } from '@/components/scoring/remove-event-sheet';
+import { ShareButton } from '@/components/share-button';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
@@ -121,6 +123,14 @@ function LiveScoring({ id }: { id: string }) {
   const awayColors = match.awayTeam.colors as TeamColors;
   const homeColor = homeColors.primary;
   const awayColor = awayColors.primary;
+  // What Share sends with the link: the score as it stands.
+  const summary: MatchSummary = {
+    homeName: match.homeTeam.name,
+    awayName: match.awayTeam.name,
+    homeScore: stats.score[0],
+    awayScore: stats.score[1],
+    status: match.status,
+  };
 
   async function onPickEvent(eventTypeId: string) {
     if (!selection || !canScore) return;
@@ -227,14 +237,14 @@ function LiveScoring({ id }: { id: string }) {
           >
             <XCircle className={cn('h-4 w-4', confirming === 'ABANDON' && 'text-negative')} />
           </Button>
-          <Link
-            href={`/m/${id}`}
-            target="_blank"
-            className="text-ink-2 hover:bg-glass hover:text-ink-1 rounded-md p-2 transition-colors"
-            aria-label="Public page"
-          >
-            <Share2 className="h-4 w-4" />
-          </Link>
+          <ShareButton
+            path={`/m/${id}`}
+            title={matchHeadline(summary)}
+            text={matchShareText(summary)}
+            ariaLabel="Share match"
+            variant="ghost"
+            size="sm"
+          />
         </div>
       </div>
 

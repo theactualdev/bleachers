@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
+import { VIEWER_STATE, clubApi, send } from './helpers/club-api';
+import { goalAt, liveMatch } from './helpers/matches';
 
 /**
- * Removing events from a live match, in the cases the wizard's end-to-end run doesn't reach: no
- * signal on the touchline, and a long match whose early events have scrolled out of the timeline.
+ * The live page in the cases the wizard's end-to-end run doesn't reach: removing an event with no
+ * signal on the touchline, or from early in a long match, and a club viewer following along.
  * Runs in the `editing` project as its fresh user; each test sets up its own match through the API.
  */
 
@@ -13,32 +13,6 @@ test.describe.configure({ timeout: 120_000 });
 interface EventRow {
   id: string;
   voided: boolean;
-}
-
-async function liveMatch() {
-  const { api, team: home } = await registerTeam('Live Home', []);
-  const { team: away } = await registerTeam('Live Away', []);
-  const match = await send<{ id: string }>(api, 'post', '/api/matches', {
-    sport: 'FOOTBALL',
-    homeTeamId: home.id,
-    awayTeamId: away.id,
-    statTier: 'BASIC',
-    startNow: true,
-  });
-  return { api, matchId: match.id };
-}
-
-/** A goal with no scorer named, as the "Team event" button records it. */
-function goalAt(matchId: string, side: 'HOME' | 'AWAY', minute: number) {
-  return {
-    id: randomUUID(),
-    matchId,
-    type: 'goal',
-    side,
-    playerId: null,
-    period: 1,
-    clockMs: minute * 60_000,
-  };
 }
 
 test('a goal removed with no signal is removed on the server once back online', async ({

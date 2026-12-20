@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { matchHeadline, matchShareText } from './match-summary';
+
+const base = { homeName: 'Harbour FC', awayName: 'Union Athletic', homeScore: 1, awayScore: 1 };
+
+describe('matchHeadline', () => {
+  it('names the fixture before kick-off, with no score', () => {
+    expect(matchHeadline({ ...base, homeScore: 0, awayScore: 0, status: 'SCHEDULED' })).toBe(
+      'Harbour FC v Union Athletic',
+    );
+  });
+
+  it('gives the score and where the match stands once it has started', () => {
+    expect(matchHeadline({ ...base, status: 'LIVE' })).toBe('Harbour FC 1–1 Union Athletic · Live');
+    expect(matchHeadline({ ...base, status: 'PAUSED' })).toBe(
+      'Harbour FC 1–1 Union Athletic · Live',
+    );
+    expect(matchHeadline({ ...base, status: 'COMPLETED' })).toBe(
+      'Harbour FC 1–1 Union Athletic · FT',
+    );
+    expect(matchHeadline({ ...base, status: 'ABANDONED' })).toBe(
+      'Harbour FC 1–1 Union Athletic · Abandoned',
+    );
+  });
+});
+
+describe('matchShareText', () => {
+  it('invites people to follow a match that has yet to finish', () => {
+    expect(matchShareText({ ...base, homeScore: 0, awayScore: 0, status: 'SCHEDULED' })).toBe(
+      'Harbour FC v Union Athletic. Follow it live on Bleachers:',
+    );
+    expect(matchShareText({ ...base, homeScore: 2, status: 'LIVE' })).toBe(
+      'Harbour FC 2–1 Union Athletic, live now. Follow it on Bleachers:',
+    );
+  });
+
+  it('gives the result of a finished match', () => {
+    expect(matchShareText({ ...base, status: 'COMPLETED' })).toBe(
+      'Full time: Harbour FC 1–1 Union Athletic. Goals and line-ups on Bleachers:',
+    );
+    expect(matchShareText({ ...base, status: 'ABANDONED' })).toBe(
+      'Harbour FC v Union Athletic was abandoned at 1–1.',
+    );
+  });
+});
