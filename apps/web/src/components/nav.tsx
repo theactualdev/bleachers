@@ -19,6 +19,7 @@ export function Nav() {
   if (
     pathname.startsWith('/m/') ||
     pathname.startsWith('/o/') ||
+    pathname.startsWith('/c/') ||
     pathname.startsWith('/join/') ||
     pathname.endsWith('/live') ||
     pathname === '/login' ||

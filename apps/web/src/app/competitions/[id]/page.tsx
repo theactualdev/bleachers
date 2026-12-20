@@ -13,6 +13,7 @@ import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { Button } from '@/components/ui/button';
 import { EditCompetitionSheet } from '@/components/edit-sheets';
+import { ShareButton } from '@/components/share-button';
 import { useCanEdit } from '@/lib/org-store';
 
 /** `ROUND_ROBIN` → `Round robin`. Enum values are never shown raw. */
@@ -77,6 +78,15 @@ function CompetitionDetail({ id }: { id: string }) {
               {sentence(competition.format)} · {sentence(competition.sport)}
             </p>
           </div>
+          {/* Anyone can send it on: the link opens the public table, no account needed. */}
+          <ShareButton
+            path={`/c/${competition.id}`}
+            title={competition.name}
+            text={`${competition.name}: the table, results and top scorers on Bleachers:`}
+            ariaLabel="Share competition"
+            variant="glass"
+            size="icon"
+          />
           {canEdit && (
             <Button
               variant="glass"

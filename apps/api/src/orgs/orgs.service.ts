@@ -179,6 +179,17 @@ export class OrgsService {
       const stats = reduceMatch(getSportConfig(m.sport), m.id, events.map(toEvent), m.statTier);
       return { ...m, homeScore: stats.score[0], awayScore: stats.score[1] };
     });
-    return { org: { name: org.name, slug: org.slug, logo: org.logo }, teams, recentMatches };
+    // Each links to the competition's public page (table and top scorers).
+    const competitions = await this.prisma.competition.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, format: true },
+    });
+    return {
+      org: { name: org.name, slug: org.slug, logo: org.logo },
+      teams,
+      recentMatches,
+      competitions,
+    };
   }
 }

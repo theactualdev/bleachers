@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
 import type { MatchStats, Sport } from '@bleachers/types';
 
+import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { API_URL } from '@/lib/api-url';
 import { isInPlay, useNow } from '@/lib/use-now';
@@ -30,6 +31,7 @@ interface PublicMatch {
   };
   homeTeam: PublicTeam;
   awayTeam: PublicTeam;
+  competition: { id: string; name: string } | null;
   playerNames: Record<string, string>;
   lineups: {
     id: string;
@@ -43,26 +45,6 @@ interface PublicMatch {
 
 function minute(ms: number): string {
   return `${Math.floor(ms / 60000)}'`;
-}
-
-/** Team logo, or the team-coloured swatch `Avatar` renders when there's no logo. */
-function TeamMark({ team, className }: { team: PublicTeam; className: string }) {
-  if (team.logo) {
-    return (
-      <img src={team.logo} alt="" className={`shrink-0 rounded-md object-cover ${className}`} />
-    );
-  }
-  return (
-    <div
-      className={`border-hairline shrink-0 overflow-hidden rounded-md border ${className}`}
-      style={{
-        background: team.colors.secondary
-          ? `linear-gradient(135deg, ${team.colors.primary} 50%, ${team.colors.secondary} 50%)`
-          : team.colors.primary,
-      }}
-      aria-hidden="true"
-    />
-  );
 }
 
 /** The public match page's body: fetched in the browser and refreshed while the match runs. */
@@ -145,6 +127,20 @@ export function PublicMatchView({ id }: { id: string }) {
           <p className="text-ink-3 relative mt-4 text-center text-xs">{match.venue}</p>
         )}
       </div>
+
+      {data.competition && (
+        <Link
+          href={`/c/${data.competition.id}`}
+          className="glass rim ease-spring mt-3 flex items-center justify-between gap-3 rounded-xl px-4 py-3 transition-all duration-200 active:scale-[0.99]"
+        >
+          <span className="text-ink-1 truncate text-sm font-semibold">
+            {data.competition.name} table
+          </span>
+          <span className="text-ink-3 shrink-0 text-xs" aria-hidden="true">
+            Table and top scorers ›
+          </span>
+        </Link>
+      )}
 
       {stats.scoreByPeriod.length > 1 && (
         <div className="mt-3">

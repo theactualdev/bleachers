@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect, test } from '@playwright/test';
-import { send } from './helpers/club-api';
+import { registerTeam, send } from './helpers/club-api';
 import { goalAt, liveMatch } from './helpers/matches';
 
 /**
@@ -106,4 +106,61 @@ test('a shared club link previews with the club’s name', async ({ request }) =
   const meta = await metaTags(request, `/o/${club.slug}`);
   expect(meta('og:title')).toBe(club.orgName);
   expect(meta('og:description')).toContain(club.orgName);
+});
+
+test('a parent with a shared match link can reach the competition’s table', async ({
+  browser,
+  request,
+}) => {
+  const { api, team: home, roster } = await registerTeam('Table Home U12', [{ name: 'Tolu Ade' }]);
+  const { team: away } = await registerTeam('Table Away U12', []);
+  const league = await send<{ id: string }>(api, 'post', '/api/competitions', {
+    name: 'Under-12 League',
+    sport: 'FOOTBALL',
+    format: 'ROUND_ROBIN',
+  });
+  const match = await send<{ id: string }>(api, 'post', '/api/matches', {
+    sport: 'FOOTBALL',
+    homeTeamId: home.id,
+    awayTeamId: away.id,
+    statTier: 'BASIC',
+    competitionId: league.id,
+    startNow: true,
+  });
+  await send(api, 'post', '/api/sync/events', {
+    matchId: match.id,
+    events: [{ ...goalAt(match.id, 'HOME', 12), playerId: roster[0]!.playerId }],
+  });
+  await send(api, 'post', `/api/matches/${match.id}/clock`, { action: 'END' });
+  await send(api, 'patch', `/api/orgs/${api.orgId}`, { isPublic: true });
+
+  // A parent: no account, just the link from the team's group.
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto(`/m/${match.id}`);
+  await page.getByRole('link', { name: 'Under-12 League table' }).click({ timeout: 60_000 });
+  await page.waitForURL(`**/c/${league.id}`, { timeout: 60_000 });
+
+  await expect(page.getByRole('heading', { name: 'Under-12 League' })).toBeVisible();
+  // A public page: no members' nav covering the results.
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  const leader = page.getByRole('row').filter({ hasText: 'Table Home U12' });
+  await expect(leader.getByRole('cell').last()).toHaveText('3');
+  await expect(page.getByRole('region', { name: 'Top scorers' })).toContainText('Tolu Ade');
+  await expect(page.getByRole('link', { name: /Table Home U12.*Table Away U12/ })).toHaveAttribute(
+    'href',
+    `/m/${match.id}`,
+  );
+
+  // Shared on its own, the table's link previews with the competition's name.
+  const meta = await metaTags(request, `/c/${league.id}`);
+  expect(meta('og:title')).toBe('Under-12 League');
+  expect(meta('og:description')).toContain('top scorers');
+
+  // The club's own page lists it too.
+  const me = await send<{ memberships: { orgId: string; slug: string }[] }>(api, 'get', '/api/me');
+  await page.goto(`/o/${me.memberships.find((m) => m.orgId === api.orgId)!.slug}`);
+  // By href: a CI retry runs this again in the same club, so the name alone may not be unique.
+  await expect(page.locator(`a[href="/c/${league.id}"]`)).toContainText('Under-12 League');
+  await context.close();
 });

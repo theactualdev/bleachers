@@ -18,6 +18,7 @@ export class SharingService {
         homeTeam: true,
         awayTeam: true,
         lineups: { include: { player: true } },
+        competition: { select: { id: true, name: true } },
       },
     });
     if (!match) throw new NotFoundException('Match not found');
@@ -51,6 +52,8 @@ export class SharingService {
         colors: match.awayTeam.colors,
         logo: match.awayTeam.logo,
       },
+      // So the page can link to the competition's public table.
+      competition: match.competition,
       playerNames,
       // Already loaded for playerNames above; returning the rows lets the public
       // page render team sheets without a second request.

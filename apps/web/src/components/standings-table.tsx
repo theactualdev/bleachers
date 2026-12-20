@@ -8,9 +8,16 @@ import type { StandingsEntry } from '@bleachers/types';
  * points. W/D/L are dropped on purpose — at 375px eight numeric columns are
  * unreadable, and P/GD/Pts is what anyone actually scans for.
  *
- * Rows arrive already sorted by the engine, so this never re-sorts.
+ * Rows arrive already sorted by the engine, so this never re-sorts. Team names link to the team's
+ * page for members; a public page passes `linkTeams={false}`, since that page needs an account.
  */
-export function StandingsTable({ rows }: { rows: StandingsEntry[] }) {
+export function StandingsTable({
+  rows,
+  linkTeams = true,
+}: {
+  rows: StandingsEntry[];
+  linkTeams?: boolean;
+}) {
   if (rows.length === 0) return null;
   return (
     <table className="w-full text-sm">
@@ -28,9 +35,13 @@ export function StandingsTable({ rows }: { rows: StandingsEntry[] }) {
           <tr key={r.teamId} className="border-hairline border-t">
             <td className="tabnums text-ink-3 py-2">{i + 1}</td>
             <td className="text-ink-1 truncate py-2 font-medium">
-              <Link href={`/teams/${r.teamId}`} className="hover:underline">
-                {r.teamName}
-              </Link>
+              {linkTeams ? (
+                <Link href={`/teams/${r.teamId}`} className="hover:underline">
+                  {r.teamName}
+                </Link>
+              ) : (
+                r.teamName
+              )}
             </td>
             <td className="tabnums text-ink-2 py-2 text-right">{r.played}</td>
             <td className="tabnums text-ink-2 py-2 text-right">
