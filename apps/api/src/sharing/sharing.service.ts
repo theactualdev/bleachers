@@ -39,6 +39,7 @@ export class SharingService {
         periodStartedAt: match.periodStartedAt?.toISOString() ?? null,
         pausedElapsedMs: match.pausedElapsedMs,
         currentPeriod: match.currentPeriod,
+        periodLengthMs: match.periodLengthMs,
       },
       homeTeam: {
         id: match.homeTeam.id,

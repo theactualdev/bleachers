@@ -35,6 +35,7 @@ describe('Events + Statistics (integration)', () => {
   let matchId = '';
   let advancedMatchId = '';
   let scheduledMatchId = '';
+  let u12MatchId = '';
   const shotId = randomUUID();
 
   beforeAll(async () => {
@@ -84,7 +85,7 @@ describe('Events + Statistics (integration)', () => {
 
   afterAll(async () => {
     // If beforeAll failed before creating anything, skip cleanup of never-created rows.
-    const matchIds = [matchId, advancedMatchId, scheduledMatchId].filter(Boolean);
+    const matchIds = [matchId, advancedMatchId, scheduledMatchId, u12MatchId].filter(Boolean);
     if (matchIds.length > 0) {
       await prisma.event.deleteMany({ where: { matchId: { in: matchIds } } });
       await prisma.matchLineup.deleteMany({ where: { matchId: { in: matchIds } } });
@@ -100,6 +101,22 @@ describe('Events + Statistics (integration)', () => {
     }
     await prisma.$disconnect();
     await deleteTestUser(userId);
+  });
+
+  it('keeps the half length a match was created with, or football’s 45 minutes', async () => {
+    expect((await matches.get(userId, matchId)).periodLengthMs).toBe(45 * 60_000);
+    const u12 = await matches.create(userId, orgId, {
+      sport: 'FOOTBALL',
+      homeTeamId,
+      awayTeamId,
+      statTier: 'BASIC',
+      startNow: false,
+      periodLengthMs: 30 * 60_000,
+      homeLineup: [],
+      awayLineup: [],
+    });
+    u12MatchId = u12.id;
+    expect(u12.periodLengthMs).toBe(30 * 60_000);
   });
 
   it('records a goal and derives the score', async () => {

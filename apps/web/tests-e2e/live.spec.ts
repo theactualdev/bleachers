@@ -95,3 +95,47 @@ test('a club viewer can follow a live match but not change it', async ({ browser
   await expect(page.getByRole('button', { name: 'Pause match' })).toBeDisabled();
   await context.close();
 });
+
+interface MatchRow {
+  status: string;
+  currentPeriod: number;
+  pausedElapsedMs: number;
+  periodStartedAt: string | null;
+}
+
+test('half time and the second half’s kick-off, made with no signal, reach the server', async ({
+  page,
+  context,
+}) => {
+  // An under-12 match: 25-minute halves.
+  const { api, matchId } = await liveMatch('U12 Home', 'U12 Away', { periodLengthMs: 25 * 60_000 });
+  // Scored 1:30 into the first half's added time.
+  const late = { ...goalAt(matchId, 'HOME', 1), clockMs: 26 * 60_000 + 30_000 };
+  await send(api, 'post', '/api/sync/events', { matchId, events: [late] });
+
+  await page.goto(`/matches/${matchId}/live`);
+  await expect(page.getByRole('button', { name: "Remove Goal · 25+2'", exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await context.setOffline(true);
+  // A labelled two-tap, like full time: drive both taps as one retried unit (see wizard.spec).
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Half time', exact: true }).click({ timeout: 2_000 });
+    await page.getByRole('button', { name: 'Confirm half time' }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  // The clock stops where the second half starts, whatever stoppage was played.
+  await expect(page.getByText('Half time · 25:00')).toBeVisible();
+  await expect(page.getByText('Offline — 1 change queued')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Kick off the second half' }).click();
+  await expect(page.getByText(/^Half 2 · 25:0\d$/)).toBeVisible();
+  await expect(page.getByText('Offline — 2 changes queued')).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(async () => {
+    const m = await send<MatchRow>(api, 'get', `/api/matches/${matchId}`);
+    expect(m).toMatchObject({ status: 'LIVE', currentPeriod: 2, pausedElapsedMs: 25 * 60_000 });
+    expect(m.periodStartedAt).not.toBeNull();
+  }).toPass({ timeout: 45_000 });
+});

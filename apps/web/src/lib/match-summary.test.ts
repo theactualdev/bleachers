@@ -63,3 +63,17 @@ describe('matchPreviewDescription', () => {
     );
   });
 });
+
+describe('at half time', () => {
+  const ht = { ...base, status: 'PAUSED' as const, halfTime: true };
+
+  it('says half time rather than live', () => {
+    expect(matchHeadline(ht)).toBe('Harbour FC 1–1 Union Athletic · HT');
+    expect(matchShareText(ht)).toBe(
+      'Half time: Harbour FC 1–1 Union Athletic. Follow the second half on Bleachers:',
+    );
+    expect(matchPreviewDescription(ht)).toBe(
+      'Half time. Goals, timeline and line-ups so far, on Bleachers.',
+    );
+  });
+});

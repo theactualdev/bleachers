@@ -7,6 +7,8 @@ export interface MatchSummary {
   homeScore: number;
   awayScore: number;
   status: MatchStatus;
+  /** Between the halves: paused, with the first half ended and the second yet to kick off. */
+  halfTime?: boolean;
 }
 
 const score = (m: MatchSummary) => `${m.homeName} ${m.homeScore}–${m.awayScore} ${m.awayName}`;
@@ -17,6 +19,7 @@ const fixture = (m: MatchSummary) => `${m.homeName} v ${m.awayName}`;
  * there's no score to give, only the fixture.
  */
 export function matchHeadline(m: MatchSummary): string {
+  if (m.halfTime) return `${score(m)} · HT`;
   switch (m.status) {
     case 'SCHEDULED':
       return fixture(m);
@@ -35,6 +38,7 @@ export function matchHeadline(m: MatchSummary): string {
  * the link goes, so it reads on when a messaging app puts the URL straight after it.
  */
 export function matchShareText(m: MatchSummary): string {
+  if (m.halfTime) return `Half time: ${score(m)}. Follow the second half on Bleachers:`;
   switch (m.status) {
     case 'SCHEDULED':
       return `${fixture(m)}. Follow it live on Bleachers:`;
@@ -50,6 +54,7 @@ export function matchShareText(m: MatchSummary): string {
 
 /** The line under a link preview's title: what opening the link gets you. */
 export function matchPreviewDescription(m: MatchSummary): string {
+  if (m.halfTime) return 'Half time. Goals, timeline and line-ups so far, on Bleachers.';
   switch (m.status) {
     case 'SCHEDULED':
       return 'Follow the match live on Bleachers: goals and line-ups as they happen.';

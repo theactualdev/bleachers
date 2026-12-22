@@ -10,7 +10,6 @@ import { PageHeader } from '@/components/page-header';
 import {
   useCompetition,
   useCompetitions,
-  useMatch,
   useMatchStats,
   usePlayers,
   useSetMatchCompetition,
@@ -26,16 +25,27 @@ import { Lineups } from '@/components/lineups';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { API_URL, ApiError } from '@/lib/api';
+import { useLiveMatch } from '@/lib/live-match';
+import { isHalfTime, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
 import { useCanEdit } from '@/lib/org-store';
 import { isInPlay, useNow } from '@/lib/use-now';
-import { formatClock, formatMinute } from '@/lib/utils';
+import { formatClock } from '@/lib/utils';
 
 function MatchDetail({ id }: { id: string }) {
   // The match row is cheap, so poll it unconditionally here — that is how a
   // viewer sitting on this page sees a kickoff or a full time land. Stats are
-  // heavier, so they only poll while the match is actually in play.
-  const { data: match, isLoading, isError, error, refetch } = useMatch(id, { refetchMs: 10_000 });
+  // heavier, so they only poll while the match is actually in play. Clock changes this phone
+  // made with no signal show here too (full time, say), before the server has them.
+  const {
+    data: match,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useLiveMatch(id, {
+    refetchMs: 10_000,
+  });
   const inPlay = isInPlay(match?.status ?? '');
   const { data: stats } = useMatchStats(id, { refetchMs: inPlay ? 10_000 : undefined });
   const { data: players } = usePlayers();
@@ -86,6 +96,7 @@ function MatchDetail({ id }: { id: string }) {
     homeScore: stats?.score[0] ?? 0,
     awayScore: stats?.score[1] ?? 0,
     status: match.status,
+    halfTime: isHalfTime(match),
   };
 
   return (
@@ -120,7 +131,9 @@ function MatchDetail({ id }: { id: string }) {
                       hour: '2-digit',
                       minute: '2-digit',
                     })
-                  : formatClock(deriveElapsedMs(match, now))
+                  : isHalfTime(match)
+                    ? 'HT'
+                    : formatClock(deriveElapsedMs(match, now))
           }
           periodLabel={config.name}
           live={match.status === 'LIVE'}
@@ -191,8 +204,8 @@ function MatchDetail({ id }: { id: string }) {
               <div className="space-y-1.5">
                 {[...stats.timeline].reverse().map((t) => (
                   <div key={t.eventId} className="text-ink-1 flex items-center gap-2.5 text-sm">
-                    <span className="text-ink-3 tabnums w-8 shrink-0 text-xs">
-                      {formatMinute(t.clockMs)}
+                    <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">
+                      {minuteOf(match, t.clockMs, t.period)}
                     </span>
                     <span
                       className="h-4 w-1 shrink-0 rounded-full"

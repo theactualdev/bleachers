@@ -13,7 +13,8 @@ const MUTED = 'rgba(247, 245, 241, 0.4)';
 const BRAND = '#ffae35';
 const BRAND_INK = '#1a1206';
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, halfTime?: boolean): string {
+  if (halfTime) return 'HALF TIME';
   if (status === 'LIVE' || status === 'PAUSED') return 'LIVE';
   if (status === 'COMPLETED') return 'FULL TIME';
   if (status === 'ABANDONED') return 'ABANDONED';
@@ -115,7 +116,7 @@ export default async function Image({ params }: { params: { id: string } }) {
             letterSpacing: 2,
           }}
         >
-          {statusLabel(card.status)}
+          {statusLabel(card.status, card.halfTime)}
         </div>
       </div>
 

@@ -120,6 +120,12 @@ export class CompetitionsService {
           id: m.id,
           status: m.status,
           scheduledAt: m.scheduledAt.toISOString(),
+          // The clock, so a row can say half time rather than paused.
+          sport: m.sport,
+          periodStartedAt: m.periodStartedAt?.toISOString() ?? null,
+          pausedElapsedMs: m.pausedElapsedMs,
+          currentPeriod: m.currentPeriod,
+          periodLengthMs: m.periodLengthMs,
           homeTeam: team(m.homeTeam),
           awayTeam: team(m.awayTeam),
           homeScore: stats.score[0],

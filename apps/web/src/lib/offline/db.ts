@@ -2,6 +2,7 @@
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { RecordEventInput } from '@bleachers/types';
+import type { QueuedClockAction } from '../match-clock';
 
 /** A queued event awaiting sync to the server. */
 export interface QueuedEvent extends RecordEventInput {
@@ -28,6 +29,11 @@ interface BleachersDB extends DBSchema {
     value: QueuedVoid;
     indexes: { 'by-match': string };
   };
+  clockQueue: {
+    key: string; // a local id; sent in the order they were tapped
+    value: QueuedClockAction;
+    indexes: { 'by-match': string };
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<BleachersDB>> | null = null;
@@ -36,7 +42,7 @@ export function getDb(): Promise<IDBPDatabase<BleachersDB>> {
   if (typeof window === 'undefined') {
     throw new Error('IndexedDB is only available in the browser');
   }
-  dbPromise ??= openDB<BleachersDB>('bleachers', 2, {
+  dbPromise ??= openDB<BleachersDB>('bleachers', 3, {
     // Stepwise, so a phone still on version 1 (with events queued in it) keeps them.
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
@@ -46,6 +52,10 @@ export function getDb(): Promise<IDBPDatabase<BleachersDB>> {
       if (oldVersion < 2) {
         const voids = db.createObjectStore('voidQueue', { keyPath: 'eventId' });
         voids.createIndex('by-match', 'matchId');
+      }
+      if (oldVersion < 3) {
+        const clock = db.createObjectStore('clockQueue', { keyPath: 'id' });
+        clock.createIndex('by-match', 'matchId');
       }
     },
   });

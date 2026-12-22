@@ -21,6 +21,7 @@ function makeMatch(overrides: Record<string, unknown> = {}) {
     periodStartedAt: null,
     pausedElapsedMs: 0,
     currentPeriod: 1,
+    periodLengthMs: 45 * 60_000,
     ...overrides,
   };
 }
@@ -77,5 +78,26 @@ describe('MatchesService.clock', () => {
     await expect(
       service.clock('u1', stored.id, { action: 'SET_PERIOD', period: 99 }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('END_PERIOD stops the clock at the start of the second half, by the match’s half length', async () => {
+    stored = makeMatch({
+      status: 'LIVE',
+      periodStartedAt: new Date(Date.now() - 31 * 60_000),
+      periodLengthMs: 30 * 60_000,
+    });
+    const m = await service.clock('u1', stored.id, { action: 'END_PERIOD' });
+    expect(m.status).toBe('PAUSED');
+    expect(m.currentPeriod).toBe(2);
+    expect(m.pausedElapsedMs).toBe(30 * 60_000);
+    expect(m.periodStartedAt).toBeNull();
+  });
+
+  it('applies a queued change at the moment it was tapped, not when it arrived', async () => {
+    stored = makeMatch({ status: 'LIVE', periodStartedAt: new Date(Date.now() - 10 * 60_000) });
+    // Paused with no signal two minutes ago, at 8:00 on the clock.
+    const m = await service.clock('u1', stored.id, { action: 'PAUSE', ageMs: 2 * 60_000 });
+    expect(m.pausedElapsedMs).toBeGreaterThanOrEqual(8 * 60_000);
+    expect(m.pausedElapsedMs).toBeLessThan(8 * 60_000 + 5_000);
   });
 });

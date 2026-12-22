@@ -1,6 +1,7 @@
 import { cache } from 'react';
-import type { MatchStatus } from '@bleachers/types';
+import type { Sport, MatchStatus } from '@bleachers/types';
 import { API_URL } from './api-url';
+import { isHalfTime } from './match-clock';
 import type { MatchSummary } from './match-summary';
 
 /** A match as a link preview shows it: the summary, plus each side's colour for the picture. */
@@ -10,7 +11,14 @@ export interface MatchCard extends MatchSummary {
 }
 
 interface PublicMatchResponse {
-  match: { status: MatchStatus };
+  match: {
+    sport: Sport;
+    status: MatchStatus;
+    periodStartedAt: string | null;
+    pausedElapsedMs: number;
+    currentPeriod: number;
+    periodLengthMs: number;
+  };
   homeTeam: { name: string; colors: { primary: string } };
   awayTeam: { name: string; colors: { primary: string } };
   stats: { score: [number, number] };
@@ -32,6 +40,7 @@ export const getMatchCard = cache(async (id: string): Promise<MatchCard | null> 
       homeScore: data.stats.score[0],
       awayScore: data.stats.score[1],
       status: data.match.status,
+      halfTime: isHalfTime(data.match),
       homeColor: data.homeTeam.colors.primary,
       awayColor: data.awayTeam.colors.primary,
     };

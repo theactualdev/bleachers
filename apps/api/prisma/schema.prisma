@@ -177,6 +177,8 @@ model Match {
   // Milliseconds banked while the clock was stopped (pause, half-time, FT).
   pausedElapsedMs Int       @default(0)
   currentPeriod   Int       @default(1)
+  // How long each half lasts. The match's own: youth halves are often 20–35 minutes.
+  periodLengthMs  Int       @default(2700000)
 
   competitionId  String?      @db.Uuid
   competition    Competition? @relation(fields: [competitionId], references: [id], onDelete: SetNull)

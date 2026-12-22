@@ -3,7 +3,7 @@
 import { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Flag, Pause, Play, RotateCcw, XCircle } from 'lucide-react';
+import { ArrowLeft, Flag, Pause, Play, RotateCcw, Timer, XCircle } from 'lucide-react';
 import type { ChainPrompt, SportConfig } from '@bleachers/sport-engine';
 import {
   canRecordInteractive,
@@ -14,7 +14,9 @@ import {
 } from '@bleachers/sport-engine';
 import type { MatchEvent, MatchSide, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
-import { useMatch, useMatchClock, usePlayers } from '@/lib/hooks';
+import { usePlayers } from '@/lib/hooks';
+import { useLiveMatch, type ClockChange } from '@/lib/live-match';
+import { clockCaption, isHalfTime, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
 import { useActiveRole } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
@@ -29,7 +31,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
-import { cn, formatClock, formatMinute } from '@/lib/utils';
+import { cn, formatClock } from '@/lib/utils';
 
 interface Selection {
   side: MatchSide;
@@ -39,14 +41,13 @@ interface Selection {
 
 function LiveScoring({ id }: { id: string }) {
   const router = useRouter();
-  const { data: match, isLoading, isError, error, refetch } = useMatch(id);
+  const { data: match, isLoading, isError, error, refetch, act } = useLiveMatch(id);
   const { data: players } = usePlayers();
   const sport = match?.sport ?? 'FOOTBALL';
   const tier = match?.statTier ?? 'BASIC';
   const config = useMemo(() => getSportConfig(sport), [sport]);
 
   const { events, stats, record, undoLast, voidEvent } = useLiveScoring(id, sport, tier);
-  const clock = useMatchClock(id);
 
   /**
    * Recording is only legitimate mid-match — the same predicate the API enforces on interactive
@@ -74,8 +75,10 @@ function LiveScoring({ id }: { id: string }) {
   const period = match?.currentPeriod ?? 1;
   const running = status === 'LIVE';
 
-  // Two-tap confirms for destructive lifecycle actions.
-  const [confirming, setConfirming] = useState<null | 'END' | 'ABANDON'>(null);
+  // Two-tap confirms for lifecycle actions that can't be taken back.
+  const [confirming, setConfirming] = useState<null | 'END_PERIOD' | 'END' | 'ABANDON'>(null);
+  // A clock change the match couldn't make. Nothing to do with signal: with none, changes queue.
+  const [clockError, setClockError] = useState<string | null>(null);
   useEffect(() => {
     if (!confirming) return;
     const t = setTimeout(() => setConfirming(null), 4000);
@@ -119,6 +122,21 @@ function LiveScoring({ id }: { id: string }) {
     );
   }
 
+  const halfTime = isHalfTime(match);
+  const minute = (e: Pick<MatchEvent, 'clockMs' | 'period'>) =>
+    minuteOf(match, e.clockMs, e.period);
+
+  /** Kick-off, pause, half time, full time: applied here at once, sent when there's signal. */
+  async function changeClock(change: ClockChange, then?: () => void) {
+    setClockError(null);
+    try {
+      await act(change);
+      then?.();
+    } catch (e) {
+      setClockError(e instanceof Error ? e.message : 'That didn’t work. Try again.');
+    }
+  }
+
   const homeColors = match.homeTeam.colors as TeamColors;
   const awayColors = match.awayTeam.colors as TeamColors;
   const homeColor = homeColors.primary;
@@ -130,6 +148,7 @@ function LiveScoring({ id }: { id: string }) {
     homeScore: stats.score[0],
     awayScore: stats.score[1],
     status: match.status,
+    halfTime: isHalfTime(match),
   };
 
   async function onPickEvent(eventTypeId: string) {
@@ -201,8 +220,8 @@ function LiveScoring({ id }: { id: string }) {
             variant="ghost"
             size="sm"
             aria-label={running ? 'Pause match' : 'Resume match'}
-            disabled={clock.isPending || !isInPlay(status) || !canEdit}
-            onClick={() => clock.mutate({ action: running ? 'PAUSE' : 'RESUME' })}
+            disabled={!isInPlay(status) || !canEdit}
+            onClick={() => changeClock({ action: running ? 'PAUSE' : 'RESUME' })}
           >
             {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
@@ -212,10 +231,10 @@ function LiveScoring({ id }: { id: string }) {
           <Button
             variant={confirming === 'END' ? 'brand' : 'ghost'}
             size="sm"
-            disabled={clock.isPending || !isInPlay(status) || !canEdit}
+            disabled={!isInPlay(status) || !canEdit}
             onClick={() => {
               if (confirming !== 'END') return setConfirming('END');
-              clock.mutate({ action: 'END' }, { onSuccess: () => router.push(`/matches/${id}`) });
+              void changeClock({ action: 'END' }, () => router.push(`/matches/${id}`));
             }}
           >
             <Flag className="h-4 w-4" /> {confirming === 'END' ? 'Confirm FT' : 'Full time'}
@@ -224,15 +243,10 @@ function LiveScoring({ id }: { id: string }) {
             variant="ghost"
             size="sm"
             aria-label={confirming === 'ABANDON' ? 'Confirm abandon' : 'Abandon match'}
-            disabled={
-              clock.isPending || status === 'COMPLETED' || status === 'ABANDONED' || !canEdit
-            }
+            disabled={status === 'COMPLETED' || status === 'ABANDONED' || !canEdit}
             onClick={() => {
               if (confirming !== 'ABANDON') return setConfirming('ABANDON');
-              clock.mutate(
-                { action: 'ABANDON' },
-                { onSuccess: () => router.push(`/matches/${id}`) },
-              );
+              void changeClock({ action: 'ABANDON' }, () => router.push(`/matches/${id}`));
             }}
           >
             <XCircle className={cn('h-4 w-4', confirming === 'ABANDON' && 'text-negative')} />
@@ -258,7 +272,7 @@ function LiveScoring({ id }: { id: string }) {
           awayColors={awayColors}
           score={stats.score}
           clockLabel={formatClock(elapsedMs)}
-          periodLabel={`${config.periods.periodLabel} ${period}`}
+          periodLabel={clockCaption(match, elapsedMs)}
         />
 
         {/* Scoring is closed unless the match is in play. Say why, and offer the way out. */}
@@ -277,8 +291,7 @@ function LiveScoring({ id }: { id: string }) {
               <Button
                 size="lg"
                 className="w-full"
-                disabled={clock.isPending}
-                onClick={() => clock.mutate({ action: 'KICKOFF' })}
+                onClick={() => changeClock({ action: 'KICKOFF' })}
               >
                 <Play className="h-5 w-5" /> Kick off
               </Button>
@@ -288,32 +301,37 @@ function LiveScoring({ id }: { id: string }) {
 
         {/*
          * Outside the notice branch above on purpose: every lifecycle control (pause, resume,
-         * period, full time, abandon) is only tappable while the match IS in play, which is
-         * exactly when that branch is unmounted. Nested here, a failed transition would be
+         * half time, full time, abandon) is only tappable while the match IS in play, which is
+         * exactly when that branch is unmounted. Nested here, a refused change would be
          * silent — no toast layer exists to catch it.
          */}
-        {clock.isError && (
-          <p className="text-negative text-center text-xs">{clock.error.message}</p>
-        )}
+        {clockError && <p className="text-negative text-center text-xs">{clockError}</p>}
 
-        {/* Period selector */}
-        <div className="flex items-center justify-center gap-2">
-          {Array.from({ length: config.periods.regulationCount }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              disabled={clock.isPending || !isInPlay(status) || !canEdit}
-              onClick={() => clock.mutate({ action: 'SET_PERIOD', period: p })}
-              className={cn(
-                'ease-spring rounded-pill h-9 px-4 text-sm font-semibold transition-all duration-200 active:scale-95 disabled:pointer-events-none disabled:opacity-40',
-                period === p
-                  ? 'bg-brand text-brand-ink shadow-button'
-                  : 'glass text-ink-2 hover:text-ink-1',
-              )}
+        {/*
+         * Half time stops the clock at the second half's start (45:00, or 30:00 in a match of
+         * 30-minute halves) whatever stoppage was played, and the break lasts until the scorer
+         * kicks the second half off. A labelled two-tap, like full time: it can't be taken back.
+         */}
+        {canEdit &&
+          isInPlay(status) &&
+          (halfTime ? (
+            <Button size="lg" className="w-full" onClick={() => changeClock({ action: 'RESUME' })}>
+              <Play className="h-5 w-5" /> Kick off the second half
+            </Button>
+          ) : period < config.periods.regulationCount ? (
+            <Button
+              variant={confirming === 'END_PERIOD' ? 'brand' : 'outline'}
+              className="w-full"
+              onClick={() => {
+                if (confirming !== 'END_PERIOD') return setConfirming('END_PERIOD');
+                setConfirming(null);
+                void changeClock({ action: 'END_PERIOD' });
+              }}
             >
-              {config.periods.periodLabel} {p}
-            </button>
-          ))}
-        </div>
+              <Timer className="h-4 w-4" />
+              {confirming === 'END_PERIOD' ? 'Confirm half time' : 'Half time'}
+            </Button>
+          ) : null)}
 
         {/* Two-tap: tap a player (or Team), then an event */}
         <div className="grid grid-cols-2 gap-3">
@@ -341,6 +359,7 @@ function LiveScoring({ id }: { id: string }) {
           events={events}
           config={config}
           nameOf={nameOf}
+          minute={minute}
           homeColor={homeColor}
           awayColor={awayColor}
           onSelect={canScore ? setRemoving : undefined}
@@ -349,7 +368,7 @@ function LiveScoring({ id }: { id: string }) {
 
       <RemoveEventSheet
         open={!!removing}
-        description={removing ? describeEvent(removing, config, nameOf) : ''}
+        description={removing ? describeEvent(removing, config, nameOf, minute) : ''}
         onClose={() => setRemoving(null)}
         onConfirm={() => {
           if (removing) void voidEvent(removing);
@@ -430,11 +449,18 @@ function SideColumn({
   );
 }
 
+type MinuteOf = (e: Pick<MatchEvent, 'clockMs' | 'period'>) => string;
+
 /** "Goal · Ade Bello · 12'" — what the remove sheet names, so the scorer knows which row it is. */
-function describeEvent(e: MatchEvent, config: SportConfig, nameOf: (id: string) => string) {
+function describeEvent(
+  e: MatchEvent,
+  config: SportConfig,
+  nameOf: (id: string) => string,
+  minute: MinuteOf,
+) {
   const parts = [getEventType(config, e.type)?.label ?? e.type];
   if (e.playerId) parts.push(nameOf(e.playerId));
-  parts.push(formatMinute(e.clockMs));
+  parts.push(minute(e));
   return parts.join(' · ');
 }
 
@@ -444,6 +470,7 @@ function Timeline({
   events,
   config,
   nameOf,
+  minute,
   homeColor,
   awayColor,
   onSelect,
@@ -451,6 +478,7 @@ function Timeline({
   events: MatchEvent[];
   config: SportConfig;
   nameOf: (id: string) => string;
+  minute: MinuteOf;
   homeColor: string;
   awayColor: string;
   /** Set while the match can be scored: rows become buttons that offer to remove the event. */
@@ -476,9 +504,7 @@ function Timeline({
       {rows.map((e) => {
         const content = (
           <>
-            <span className="text-ink-3 tabnums w-8 shrink-0 text-xs">
-              {formatMinute(e.clockMs)}
-            </span>
+            <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">{minute(e)}</span>
             <span
               className="h-5 w-1 shrink-0 rounded-full"
               style={{ backgroundColor: e.side === 'HOME' ? homeColor : awayColor }}
@@ -494,7 +520,7 @@ function Timeline({
             key={e.id}
             type="button"
             onClick={() => onSelect(e)}
-            aria-label={`Remove ${describeEvent(e, config, nameOf)}`}
+            aria-label={`Remove ${describeEvent(e, config, nameOf, minute)}`}
             className={cn(rowClass, 'ease-spring transition-all duration-200 active:scale-[0.99]')}
           >
             {content}

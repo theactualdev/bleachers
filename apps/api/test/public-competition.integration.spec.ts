@@ -155,4 +155,28 @@ describe('Public competition (integration)', () => {
     });
     expect((await sharing.publicMatch(otherId)).competition).toBeNull();
   });
+
+  it('gives the public pages each match’s half length and clock, so they can tell half time', async () => {
+    await prisma.match.update({
+      where: { id: upcomingId },
+      data: {
+        status: 'PAUSED',
+        currentPeriod: 2,
+        pausedElapsedMs: 30 * 60_000,
+        periodLengthMs: 30 * 60_000,
+      },
+    });
+    expect((await sharing.publicMatch(upcomingId)).match).toMatchObject({
+      periodLengthMs: 30 * 60_000,
+    });
+    expect(
+      (await competitions.publicView(competitionId)).matches.find((m) => m.id === upcomingId),
+    ).toMatchObject({
+      status: 'PAUSED',
+      periodStartedAt: null,
+      pausedElapsedMs: 30 * 60_000,
+      currentPeriod: 2,
+      periodLengthMs: 30 * 60_000,
+    });
+  });
 });

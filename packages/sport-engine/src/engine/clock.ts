@@ -5,10 +5,70 @@
  * a page reload, a locked phone, or a throttled background tab cannot lose or
  * drift time. `pausedElapsedMs` banks time while stopped; `periodStartedAt`
  * marks when the clock last started running (null = stopped). The clock is
- * cumulative across periods.
+ * cumulative across periods, and each period after the first starts where the
+ * one before was due to end (45:00 for the second half), whatever stoppage was
+ * played: football's convention.
  */
 
+import type { PeriodConfig } from '../config/schema.js';
+
 export type MatchLifecycleStatus = 'SCHEDULED' | 'LIVE' | 'PAUSED' | 'COMPLETED' | 'ABANDONED';
+
+/** How long a match's periods last. The half length is the match's own; the rest is the sport's. */
+export interface PeriodTiming {
+  regulationCount: number;
+  periodLengthMs: number;
+  extraTimeCount: number;
+  extraTimeLengthMs: number;
+}
+
+const MINUTE_MS = 60_000;
+
+/** The sport's periods, with the match's own half length when it has one (youth halves are shorter). */
+export function periodTiming(periods: PeriodConfig, periodLengthMs?: number): PeriodTiming {
+  return {
+    regulationCount: periods.regulationCount,
+    periodLengthMs: periodLengthMs ?? periods.periodLengthMs,
+    extraTimeCount: periods.extraTimeCount,
+    extraTimeLengthMs: periods.extraTimeLengthMs,
+  };
+}
+
+/** The highest period a match can reach: regulation, extra time, then one for a tiebreak. */
+export function maxPeriod(t: PeriodTiming): number {
+  return t.regulationCount + t.extraTimeCount + 1;
+}
+
+/** Where `period` starts on the cumulative clock: 0, then each period's due end, extra time last. */
+export function periodStartMs(period: number, t: PeriodTiming): number {
+  const before = Math.max(0, period - 1);
+  const regulation = Math.min(before, t.regulationCount);
+  const extra = Math.max(0, before - t.regulationCount);
+  return regulation * t.periodLengthMs + extra * t.extraTimeLengthMs;
+}
+
+/**
+ * A moment as football writes it: the minute being played, so 0:53 is the 1st minute (1'), and
+ * time past the end of a period counts as added time on its last minute (45+2').
+ */
+export function formatMatchMinute(clockMs: number, period: number, t: PeriodTiming): string {
+  const minute = Math.floor(Math.max(0, clockMs) / MINUTE_MS) + 1;
+  const endMinute = Math.round(periodStartMs(period + 1, t) / MINUTE_MS);
+  return minute > endMinute ? `${endMinute}+${minute - endMinute}'` : `${minute}'`;
+}
+
+/**
+ * The break before a period: stopped, in a period after the first, with none of it played yet.
+ * Half time is the break before the second half.
+ */
+export function isBreak(state: MatchClockState, t: PeriodTiming): boolean {
+  return (
+    state.status === 'PAUSED' &&
+    state.currentPeriod > 1 &&
+    state.periodStartedAt === null &&
+    state.pausedElapsedMs === periodStartMs(state.currentPeriod, t)
+  );
+}
 
 export interface MatchClockState {
   status: MatchLifecycleStatus;
@@ -18,7 +78,11 @@ export interface MatchClockState {
 }
 
 export type ClockActionInput = {
-  action: 'KICKOFF' | 'PAUSE' | 'RESUME' | 'END' | 'ABANDON' | 'SET_PERIOD';
+  /**
+   * END_PERIOD ends a period before the last (half time): the clock stops at the next period's
+   * start, and RESUME kicks that period off.
+   */
+  action: 'KICKOFF' | 'PAUSE' | 'RESUME' | 'END_PERIOD' | 'END' | 'ABANDON' | 'SET_PERIOD';
   period?: number;
 };
 
@@ -50,7 +114,7 @@ export function applyClockAction(
   state: MatchClockState,
   input: ClockActionInput,
   nowMs: number,
-  maxPeriod: number,
+  timing: PeriodTiming,
 ): MatchClockState {
   const fail = (msg: string): never => {
     throw new ClockTransitionError(msg);
@@ -75,6 +139,21 @@ export function applyClockAction(
       if (state.status !== 'PAUSED') fail(`Cannot resume a ${state.status.toLowerCase()} match`);
       return { ...state, status: 'LIVE', periodStartedAt: new Date(nowMs).toISOString() };
 
+    case 'END_PERIOD': {
+      if (state.status !== 'LIVE' && state.status !== 'PAUSED')
+        fail(`Cannot end a period of a ${state.status.toLowerCase()} match`);
+      if (isBreak(state, timing)) fail('The break has already started');
+      if (state.currentPeriod >= timing.regulationCount)
+        fail('This is the last period: end the match instead');
+      const next = state.currentPeriod + 1;
+      return {
+        status: 'PAUSED',
+        periodStartedAt: null,
+        pausedElapsedMs: periodStartMs(next, timing),
+        currentPeriod: next,
+      };
+    }
+
     case 'END':
       if (state.status !== 'LIVE' && state.status !== 'PAUSED')
         fail(`Cannot end a ${state.status.toLowerCase()} match`);
@@ -89,8 +168,9 @@ export function applyClockAction(
       if (state.status !== 'LIVE' && state.status !== 'PAUSED')
         fail(`Cannot change period of a ${state.status.toLowerCase()} match`);
       const p = input.period;
-      if (p === undefined || !Number.isInteger(p) || p < 1 || p > maxPeriod)
-        fail(`Period must be between 1 and ${maxPeriod}`);
+      const last = maxPeriod(timing);
+      if (p === undefined || !Number.isInteger(p) || p < 1 || p > last)
+        fail(`Period must be between 1 and ${last}`);
       return { ...state, currentPeriod: p as number };
     }
   }

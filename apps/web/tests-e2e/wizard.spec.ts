@@ -120,6 +120,9 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
     expect(page.getByText('Stat detail')).toBeVisible({ timeout: 5_000 }),
   );
 
+  // Start step: under-12s play 30-minute halves.
+  await page.getByRole('radio', { name: '30 min' }).click();
+
   // Tier step — default (Basic) tier, start immediately. Match creation is a mutation
   // followed by a client-side route change to a page the dev server may still need to
   // compile for the first time, so this isn't a "click, retry until it lands" unit like
@@ -149,6 +152,13 @@ test('fresh user completes the create-match wizard end to end', async ({ page })
     .click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Score 0–1' })).toBeVisible({ timeout: 10_000 });
+
+  // Half time stops the clock at the second half's start: 30:00, by the half length picked above.
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Half time', exact: true }).click({ timeout: 2_000 });
+    await page.getByRole('button', { name: 'Confirm half time' }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.getByText('Half time · 30:00')).toBeVisible({ timeout: 10_000 });
 
   // Full time is a two-tap confirm whose armed state expires on its own: the live page runs
   // `setTimeout(() => setConfirming(null), 4000)`, so "Confirm FT" reverts to "Full time" four

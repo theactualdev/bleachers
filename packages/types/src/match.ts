@@ -17,6 +17,8 @@ export const MatchSchema = z.object({
   /** Clock: milliseconds banked while stopped. Elapsed = banked + (now - periodStartedAt). */
   pausedElapsedMs: z.number().int().min(0),
   currentPeriod: z.number().int().min(1),
+  /** How long each half lasts, in ms: the match's own, since youth halves are often shorter. */
+  periodLengthMs: z.number().int().min(0),
   /** Optional link to a competition — matches exist independently of competitions. */
   competitionId: IdSchema.nullable(),
   createdById: IdSchema,
@@ -37,6 +39,16 @@ export const MatchLineupSchema = z.object({
   createdAt: z.string().datetime({ offset: true }),
 });
 export type MatchLineup = z.infer<typeof MatchLineupSchema>;
+
+const MINUTE_MS = 60_000;
+
+/** A half length a scorer can choose: whole minutes, from 5 to 60. */
+export const PeriodLengthMsSchema = z
+  .number()
+  .int()
+  .min(5 * MINUTE_MS)
+  .max(60 * MINUTE_MS)
+  .refine((ms) => ms % MINUTE_MS === 0, { message: 'Half length must be whole minutes' });
 
 // ─── Creation flow (choose sport → teams → lineups → tier → schedule/start) ─────
 
@@ -60,6 +72,8 @@ export const CreateMatchSchema = z
     venue: z.string().max(200).optional(),
     scheduledAt: z.string().datetime({ offset: true }).optional(),
     statTier: StatTierSchema.default('BASIC'),
+    /** Left out, the sport's own half length applies (45 minutes for football). */
+    periodLengthMs: PeriodLengthMsSchema.optional(),
     competitionId: IdSchema.optional(),
     startNow: z.boolean().default(false),
     homeLineup: z.array(LineupSelectionSchema).default([]),
@@ -84,8 +98,19 @@ export type UpdateMatchInput = z.infer<typeof UpdateMatchSchema>;
 
 export const ClockActionSchema = z
   .object({
-    action: z.enum(['KICKOFF', 'PAUSE', 'RESUME', 'END', 'ABANDON', 'SET_PERIOD']),
+    action: z.enum(['KICKOFF', 'PAUSE', 'RESUME', 'END_PERIOD', 'END', 'ABANDON', 'SET_PERIOD']),
     period: z.number().int().min(1).max(12).optional(),
+    /**
+     * How long ago the scorer made this change, by their own clock. Set when it waited in the
+     * offline queue: the server applies it at that moment, not when it arrived. Measured on one
+     * device's clock, so it holds even when that clock is set wrong.
+     */
+    ageMs: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 60 * MINUTE_MS)
+      .optional(),
   })
   .refine((a) => a.action !== 'SET_PERIOD' || a.period !== undefined, {
     message: 'period is required for SET_PERIOD',

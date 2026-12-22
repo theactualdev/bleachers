@@ -11,9 +11,20 @@ import { ApiError } from '../api';
 export type VoidOutcome = 'done' | 'refused' | 'retry';
 
 export function voidOutcome(error: unknown): VoidOutcome {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return 'done';
+    if (error.status === 400 && /already voided/i.test(error.message)) return 'done';
+  }
+  return clockOutcome(error);
+}
+
+/**
+ * How a queued clock change (pause, half time, full time) that the server didn't accept ended:
+ * `refused` is final (the match had already moved on, say another scorer paused it first), so it
+ * leaves the queue and the next refetch shows the server's clock. `retry` keeps it queued.
+ */
+export function clockOutcome(error: unknown): 'refused' | 'retry' {
   if (!(error instanceof ApiError)) return 'retry';
-  if (error.status === 404) return 'done';
-  if (error.status === 400 && /already voided/i.test(error.message)) return 'done';
   if (error.status === 401 || error.status === 408 || error.status === 429) return 'retry';
   if (error.status >= 500) return 'retry';
   return 'refused';

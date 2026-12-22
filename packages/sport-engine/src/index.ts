@@ -20,9 +20,15 @@ export {
   canRecordInteractive,
   ClockTransitionError,
   deriveElapsedMs,
+  formatMatchMinute,
+  isBreak,
+  maxPeriod,
+  periodStartMs,
+  periodTiming,
   type ClockActionInput,
   type MatchClockState,
   type MatchLifecycleStatus,
+  type PeriodTiming,
 } from './engine/clock.js';
 export {
   computeStandings,

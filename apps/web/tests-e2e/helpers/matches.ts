@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { registerTeam, send } from './club-api';
 
 /** A match between two fresh teams of the editor's club, already kicked off. */
-export async function liveMatch(home = 'Live Home', away = 'Live Away') {
+export async function liveMatch(
+  home = 'Live Home',
+  away = 'Live Away',
+  opts: { periodLengthMs?: number } = {},
+) {
   const { api, team: homeTeam } = await registerTeam(home, []);
   const { team: awayTeam } = await registerTeam(away, []);
   const match = await send<{ id: string }>(api, 'post', '/api/matches', {
@@ -11,11 +15,15 @@ export async function liveMatch(home = 'Live Home', away = 'Live Away') {
     awayTeamId: awayTeam.id,
     statTier: 'BASIC',
     startNow: true,
+    ...opts,
   });
   return { api, matchId: match.id };
 }
 
-/** A goal with no scorer named, as the "Team event" button records it. */
+/**
+ * A goal with no scorer named, as the "Team event" button records it, halfway through the
+ * first-half `minute` the timeline shows (3 → 2:30 on the clock, which reads 3').
+ */
 export function goalAt(matchId: string, side: 'HOME' | 'AWAY', minute: number) {
   return {
     id: randomUUID(),
@@ -24,6 +32,6 @@ export function goalAt(matchId: string, side: 'HOME' | 'AWAY', minute: number) {
     side,
     playerId: null,
     period: 1,
-    clockMs: minute * 60_000,
+    clockMs: (minute - 1) * 60_000 + 30_000,
   };
 }

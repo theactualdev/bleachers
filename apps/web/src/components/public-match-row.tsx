@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import type { MatchStatus } from '@bleachers/types';
 import { Badge, LiveDot } from '@/components/ui/misc';
+import { isHalfTime, type ClockFields } from '@/lib/match-clock';
 
 export interface PublicTeamMark {
   name: string;
@@ -8,9 +8,9 @@ export interface PublicTeamMark {
   logo: string | null;
 }
 
-export interface PublicMatchRowData {
+/** The clock comes along so a row can tell half time from a pause. */
+export interface PublicMatchRowData extends ClockFields {
   id: string;
-  status: MatchStatus;
   scheduledAt: string;
   homeTeam: PublicTeamMark;
   awayTeam: PublicTeamMark;
@@ -39,12 +39,12 @@ export function TeamMark({ team, className }: { team: PublicTeamMark; className:
 }
 
 function statusBadge(m: PublicMatchRowData) {
-  // Paused is still in play (half-time, a stoppage): it reads as live, labelled so.
+  // Paused is still in play (half time, a stoppage): it reads as live, labelled so.
   if (m.status === 'LIVE' || m.status === 'PAUSED') {
     return (
       <Badge variant="live" className="shrink-0">
         <LiveDot />
-        {m.status === 'PAUSED' ? 'Paused' : 'Live'}
+        {isHalfTime(m) ? 'HT' : m.status === 'PAUSED' ? 'Paused' : 'Live'}
       </Badge>
     );
   }

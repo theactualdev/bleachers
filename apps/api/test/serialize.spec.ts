@@ -21,11 +21,13 @@ describe('toMatch', () => {
       periodStartedAt: started,
       pausedElapsedMs: 60_000,
       currentPeriod: 2,
+      periodLengthMs: 30 * 60_000,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
     expect(m.periodStartedAt).toBe('2026-08-01T15:00:00.000Z');
     expect(m.pausedElapsedMs).toBe(60_000);
     expect(m.currentPeriod).toBe(2);
+    expect(m.periodLengthMs).toBe(30 * 60_000);
   });
 
   it('serializes a stopped clock as null', () => {

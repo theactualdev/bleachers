@@ -69,6 +69,7 @@ export function toMatch(m: PrismaMatch): Match {
     periodStartedAt: m.periodStartedAt ? iso(m.periodStartedAt) : null,
     pausedElapsedMs: m.pausedElapsedMs,
     currentPeriod: m.currentPeriod,
+    periodLengthMs: m.periodLengthMs,
     competitionId: m.competitionId,
     createdById: m.createdById,
     createdAt: iso(m.createdAt),

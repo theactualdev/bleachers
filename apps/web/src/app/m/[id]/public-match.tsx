@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
-import type { MatchStats, Sport } from '@bleachers/types';
+import type { MatchStats, MatchStatus, Sport } from '@bleachers/types';
 
 import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { API_URL } from '@/lib/api-url';
+import { clockCaption, isHalfTime, minuteOf } from '@/lib/match-clock';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { formatClock } from '@/lib/utils';
 
@@ -22,12 +23,13 @@ interface PublicMatch {
   match: {
     id: string;
     sport: Sport;
-    status: string;
+    status: MatchStatus;
     venue: string | null;
     scheduledAt: string;
     periodStartedAt: string | null;
     pausedElapsedMs: number;
     currentPeriod: number;
+    periodLengthMs: number;
   };
   homeTeam: PublicTeam;
   awayTeam: PublicTeam;
@@ -41,10 +43,6 @@ interface PublicMatch {
     jerseyNumberOverride: string | null;
   }[];
   stats: MatchStats;
-}
-
-function minute(ms: number): string {
-  return `${Math.floor(ms / 60000)}'`;
 }
 
 /** The public match page's body: fetched in the browser and refreshed while the match runs. */
@@ -94,11 +92,13 @@ export function PublicMatchView({ id }: { id: string }) {
           }`}
         >
           {live && <span className="bg-live h-1.5 w-1.5 animate-pulse rounded-full" />}
-          {isInPlay(match.status)
-            ? `${formatClock(deriveElapsedMs(match, now))} · ${config.periods.periodLabel} ${match.currentPeriod}`
-            : match.status === 'COMPLETED'
-              ? 'FT'
-              : match.status}
+          {isHalfTime(match)
+            ? 'Half time'
+            : isInPlay(match.status)
+              ? `${formatClock(deriveElapsedMs(match, now))} · ${clockCaption(match, deriveElapsedMs(match, now))}`
+              : match.status === 'COMPLETED'
+                ? 'FT'
+                : match.status}
         </span>
       </header>
 
@@ -154,7 +154,9 @@ export function PublicMatchView({ id }: { id: string }) {
           <div className="space-y-1.5">
             {[...stats.timeline].reverse().map((t) => (
               <div key={t.eventId} className="text-ink-1 flex items-center gap-2.5 text-sm">
-                <span className="text-ink-3 tabnums w-8 shrink-0 text-xs">{minute(t.clockMs)}</span>
+                <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">
+                  {minuteOf(match, t.clockMs, t.period)}
+                </span>
                 <span
                   className="h-4 w-1 shrink-0 rounded-full"
                   style={{

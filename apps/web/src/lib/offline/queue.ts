@@ -2,8 +2,9 @@
 
 import type { BatchUploadResult, RecordEventInput } from '@bleachers/types';
 import { apiPost } from '../api';
+import type { QueuedClockAction } from '../match-clock';
 import { getDb, type QueuedEvent, type QueuedVoid } from './db';
-import { type VoidOutcome, voidOutcome } from './void-outcome';
+import { clockOutcome, type VoidOutcome, voidOutcome } from './void-outcome';
 
 /** Add an event to the durable offline queue. Safe to call whether online or offline. */
 export async function enqueueEvent(event: RecordEventInput): Promise<void> {
@@ -24,10 +25,26 @@ export async function queuedForMatch(matchId: string): Promise<QueuedEvent[]> {
   return db.getAllFromIndex('eventQueue', 'by-match', matchId);
 }
 
-/** Everything still waiting for the server: new events and removals. */
+/** Everything still waiting for the server: new events, removals and clock changes. */
 export async function queueSize(): Promise<number> {
   const db = await getDb();
-  return (await db.count('eventQueue')) + (await db.count('voidQueue'));
+  return (
+    (await db.count('eventQueue')) + (await db.count('voidQueue')) + (await db.count('clockQueue'))
+  );
+}
+
+/**
+ * Queue a clock change (kick-off, pause, half time, full time). Queued before it's sent, like a
+ * removal, so pitch-side with no signal it waits here and goes once the phone reconnects.
+ */
+export async function enqueueClock(action: QueuedClockAction): Promise<void> {
+  const db = await getDb();
+  await db.put('clockQueue', action);
+}
+
+export async function queuedClockForMatch(matchId: string): Promise<QueuedClockAction[]> {
+  const db = await getDb();
+  return db.getAllFromIndex('clockQueue', 'by-match', matchId);
 }
 
 /**
@@ -62,11 +79,53 @@ export async function sendVoid(matchId: string, eventId: string): Promise<VoidOu
 /**
  * Flush all queued events to the server, grouped by match, via the idempotent batch endpoint.
  * Accepted and duplicate ids are both cleared (a duplicate means the server already has it).
- * Then send queued removals. Returns the number of events and removals reconciled.
+ * Then send queued removals, then clock changes. Returns the number reconciled.
  */
 export async function flushQueue(): Promise<number> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
-  return (await flushEvents()) + (await flushVoids());
+  // One flush at a time: two at once would send the same clock change twice, out of order.
+  flushing ??= (async () => {
+    try {
+      return (await flushEvents()) + (await flushVoids()) + (await flushClock());
+    } finally {
+      flushing = null;
+    }
+  })();
+  return flushing;
+}
+
+let flushing: Promise<number> | null = null;
+
+/**
+ * Clock changes go last, one match at a time and in the order they were tapped, each telling the
+ * server how long ago it was tapped so the clock is right however late it lands. A match's go
+ * only once its removals have landed: after full time the server refuses a removal.
+ */
+async function flushClock(): Promise<number> {
+  const db = await getDb();
+  const all = await db.getAll('clockQueue');
+  const byMatch = new Map<string, QueuedClockAction[]>();
+  for (const a of all) byMatch.set(a.matchId, [...(byMatch.get(a.matchId) ?? []), a]);
+
+  let settled = 0;
+  for (const [matchId, actions] of byMatch) {
+    if ((await db.countFromIndex('voidQueue', 'by-match', matchId)) > 0) continue;
+    for (const a of actions.sort((x, y) => x.tappedAt - y.tappedAt)) {
+      try {
+        await apiPost(`/api/matches/${matchId}/clock`, {
+          action: a.action,
+          period: a.period,
+          ageMs: Math.max(0, Date.now() - a.tappedAt),
+        });
+      } catch (error) {
+        // Not sent: keep it, and the ones after it, in order for the next flush.
+        if (clockOutcome(error) === 'retry') break;
+      }
+      await db.delete('clockQueue', a.id);
+      settled++;
+    }
+  }
+  return settled;
 }
 
 /**

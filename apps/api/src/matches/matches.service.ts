@@ -10,6 +10,7 @@ import {
   ClockTransitionError,
   getSportConfig,
   hasSportConfig,
+  periodTiming,
 } from '@bleachers/sport-engine';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MembershipService } from '../orgs/membership.service.js';
@@ -137,6 +138,8 @@ export class MatchesService {
           periodStartedAt: input.startNow ? new Date() : null,
           pausedElapsedMs: 0,
           currentPeriod: 1,
+          periodLengthMs:
+            input.periodLengthMs ?? getSportConfig(input.sport).periods.periodLengthMs,
           statTier: input.statTier,
           competitionId: input.competitionId ?? null,
           organizationId: orgId,
@@ -204,8 +207,9 @@ export class MatchesService {
     const m = await this.prisma.match.findUnique({ where: { id } });
     if (!m) throw new NotFoundException('Match not found');
 
-    const config = getSportConfig(m.sport);
-    const maxPeriod = config.periods.regulationCount + config.periods.extraTimeCount + 1;
+    const timing = periodTiming(getSportConfig(m.sport).periods, m.periodLengthMs);
+    // A change that waited in a scorer's offline queue happened when they tapped it.
+    const at = Date.now() - (input.ageMs ?? 0);
 
     let next;
     try {
@@ -217,8 +221,8 @@ export class MatchesService {
           currentPeriod: m.currentPeriod,
         },
         input,
-        Date.now(),
-        maxPeriod,
+        at,
+        timing,
       );
     } catch (err) {
       if (err instanceof ClockTransitionError) throw new BadRequestException(err.message);
