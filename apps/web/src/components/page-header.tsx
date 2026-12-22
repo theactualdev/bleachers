@@ -3,19 +3,20 @@
 import Link from 'next/link';
 import * as React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, LogOut } from 'lucide-react';
+import { Check, ChevronDown, LogOut, Settings } from 'lucide-react';
 import type { MembershipInfo } from '@bleachers/types';
 import { signOut, useSession } from '@/lib/auth-client';
 import { useMe } from '@/lib/hooks';
 import { useActiveOrgId, useOrgStore } from '@/lib/org-store';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 /**
  * Sticky glass header. `eyebrow` sets the small tracked label above the title;
  * `title` uses the condensed display face for athletic presence. When the
  * signed-in user belongs to more than one organization, the eyebrow slot
- * becomes an org switcher instead of static text.
+ * becomes an org switcher instead of static text. Club settings (invites, logo,
+ * the public page) are always one tap away, for a club of one as much as for many.
  */
 export function PageHeader({
   title,
@@ -56,6 +57,15 @@ export function PageHeader({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {action}
+        {data && active && (
+          <Link
+            href="/org"
+            aria-label="Club settings"
+            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+          >
+            <Settings className="h-[18px] w-[18px]" />
+          </Link>
+        )}
         {data && (
           <Button
             variant="ghost"

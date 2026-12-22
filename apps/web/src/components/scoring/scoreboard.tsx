@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import type { TeamColors } from '@bleachers/types';
 import { Avatar } from '@/components/ui/avatar';
 import { LiveDot } from '@/components/ui/misc';
+import { cn } from '@/lib/utils';
 
 export function Scoreboard({
   homeName,
@@ -26,7 +27,8 @@ export function Scoreboard({
   awayLogo?: string | null;
   homeColors: TeamColors;
   awayColors: TeamColors;
-  score: [number, number];
+  /** Unset while it loads, or when it couldn't: shown as dashes, never as a 0–0 it isn't. */
+  score?: [number, number];
   clockLabel: string;
   periodLabel: string;
   live?: boolean;
@@ -64,15 +66,22 @@ export function Scoreboard({
           {/* Named so a screen reader hears "Score 1–0" (not "1 dot 0"), and announces changes. */}
           <div
             role="status"
-            aria-label={`Score ${score[0]}–${score[1]}`}
-            className="font-display tabnums text-ink-1 text-score flex items-center gap-2.5 leading-none"
+            aria-label={score ? `Score ${score[0]}–${score[1]}` : 'Score not loaded'}
+            className={cn(
+              'font-display tabnums text-score flex items-center gap-2.5 leading-none',
+              score ? 'text-ink-1' : 'text-ink-3',
+            )}
           >
-            <motion.span key={score[0]} initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
-              {score[0]}
+            <motion.span key={score?.[0] ?? -1} initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
+              {score?.[0] ?? '–'}
             </motion.span>
             <span className="text-ink-3 text-4xl">·</span>
-            <motion.span key={score[1] + 1000} initial={{ scale: 1.3 }} animate={{ scale: 1 }}>
-              {score[1]}
+            <motion.span
+              key={(score?.[1] ?? -1) + 1000}
+              initial={{ scale: 1.3 }}
+              animate={{ scale: 1 }}
+            >
+              {score?.[1] ?? '–'}
             </motion.span>
           </div>
           <TeamBlock

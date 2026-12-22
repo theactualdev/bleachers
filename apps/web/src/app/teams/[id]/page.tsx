@@ -28,7 +28,7 @@ import { ImagePicker } from '@/components/ui/image-picker';
 import { Input } from '@/components/ui/input';
 import { Select, type SelectOption } from '@/components/ui/select';
 import { EmptyState, Skeleton, Spinner } from '@/components/ui/misc';
-import { QueryErrorState } from '@/components/ui/query-error';
+import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 
 function errorMessage(e: unknown, fallback: string) {
   return e instanceof ApiError ? e.message : fallback;
@@ -98,8 +98,8 @@ function TeamProfile({ id }: { id: string }) {
   const { data: players } = usePlayers();
   const memberships = useTeamMemberships();
   const add = useAddToRoster(id);
-  const { data: seasonStats } = useTeamStats(id);
-  const { data: teamMatches } = useTeamMatches(id);
+  const { data: seasonStats, isError: seasonFailed, refetch: refetchSeason } = useTeamStats(id);
+  const { data: teamMatches, isError: matchesFailed, refetch: refetchMatches } = useTeamMatches(id);
   const canEdit = useCanEdit();
   const [editingTeam, setEditingTeam] = useState(false);
   const [editingEntry, setEditingEntry] = useState<RosterEntryWithPlayer | null>(null);
@@ -175,6 +175,13 @@ function TeamProfile({ id }: { id: string }) {
             </Button>
           )}
         </div>
+
+        {seasonFailed && !seasonStats && (
+          <InlineQueryError what="this season" onRetry={() => refetchSeason()} />
+        )}
+        {matchesFailed && !teamMatches && (
+          <InlineQueryError what="results and fixtures" onRetry={() => refetchMatches()} />
+        )}
 
         {seasonStats && seasonStats.played > 0 && (
           <Card className="p-4">

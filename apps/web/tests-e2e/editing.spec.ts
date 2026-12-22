@@ -134,3 +134,44 @@ test('a scorer renames a competition', async ({ page }) => {
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Sunday Premier' })).toBeVisible();
 });
+
+test('a club of one reaches its settings from the header, and the public-page switch is labelled', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Club settings' }).click({ timeout: 60_000 });
+  await expect(page).toHaveURL(/\/org$/, { timeout: 60_000 });
+
+  const toggle = page.getByRole('switch', { name: 'Public page' });
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+  // The knob sits inside its track, whichever way the switch is set.
+  const track = (await toggle.boundingBox())!;
+  const knob = (await toggle.locator('span').boundingBox())!;
+  expect(knob.x).toBeGreaterThanOrEqual(track.x);
+  expect(knob.x + knob.width).toBeLessThanOrEqual(track.x + track.width);
+});
+
+test('a team page says when its season could not load, and Retry fetches it', async ({ page }) => {
+  const { team } = await registerTeam('Season Retry', []);
+  const stats = new RegExp(`/api/teams/${team.id}/stats`);
+  await page.route(stats, (r) => r.abort());
+  await page.goto(`/teams/${team.id}`);
+  await expect(page.getByText('Couldn’t load this season')).toBeVisible({ timeout: 60_000 });
+  await page.unroute(stats);
+  await page.getByRole('button', { name: 'Retry this season' }).click();
+  await expect(page.getByText('Couldn’t load this season')).toBeHidden();
+});
+
+test('a new club sees competitions on the home page before it has any', async ({ page }) => {
+  // A club with no matches and no competitions yet, whatever this user has made so far.
+  for (const path of [/\/api\/competitions(\?.*)?$/, /\/api\/matches(\?.*)?$/]) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: [] });
+    });
+  }
+  await page.goto('/');
+  await expect(page.getByText('No matches yet')).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('link', { name: 'Start a competition' }).click();
+  await expect(page).toHaveURL(/\/competitions\/new$/, { timeout: 60_000 });
+});

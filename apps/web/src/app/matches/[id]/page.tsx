@@ -23,7 +23,7 @@ import { Select } from '@/components/ui/select';
 import { StatGrid } from '@/components/stat-grid';
 import { Lineups } from '@/components/lineups';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
-import { QueryErrorState } from '@/components/ui/query-error';
+import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 import { API_URL, ApiError } from '@/lib/api';
 import { useLiveMatch } from '@/lib/live-match';
 import { isHalfTime, minuteOf } from '@/lib/match-clock';
@@ -47,8 +47,12 @@ function MatchDetail({ id }: { id: string }) {
     refetchMs: 10_000,
   });
   const inPlay = isInPlay(match?.status ?? '');
-  const { data: stats } = useMatchStats(id, { refetchMs: inPlay ? 10_000 : undefined });
-  const { data: players } = usePlayers();
+  const {
+    data: stats,
+    isError: statsFailed,
+    refetch: refetchStats,
+  } = useMatchStats(id, { refetchMs: inPlay ? 10_000 : undefined });
+  const { data: players, isError: playersFailed, refetch: refetchPlayers } = usePlayers();
   // The hook is enabled-guarded on a falsy id, so an unlinked match makes no request.
   const { data: competition } = useCompetition(match?.competitionId ?? '');
   const now = useNow(match?.status === 'LIVE');
@@ -120,7 +124,7 @@ function MatchDetail({ id }: { id: string }) {
           awayLogo={match.awayTeam.logo}
           homeColors={homeColors}
           awayColors={awayColors}
-          score={stats?.score ?? [0, 0]}
+          score={stats?.score}
           clockLabel={
             match.status === 'COMPLETED'
               ? 'FT'
@@ -195,6 +199,14 @@ function MatchDetail({ id }: { id: string }) {
               />
             </CardContent>
           </Card>
+        )}
+
+        {/* Said, not papered over: a 0–0 that isn't, or every scorer called "Player". */}
+        {statsFailed && !stats && (
+          <InlineQueryError what="the score and timeline" onRetry={() => refetchStats()} />
+        )}
+        {playersFailed && !players && (
+          <InlineQueryError what="player names" onRetry={() => refetchPlayers()} />
         )}
 
         {stats && stats.timeline.length > 0 && (

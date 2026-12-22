@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { VIEWER_STATE, clubApi, send } from './helpers/club-api';
+import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
 import { goalAt, liveMatch } from './helpers/matches';
 
 /**
@@ -138,4 +138,63 @@ test('half time and the second half’s kick-off, made with no signal, reach the
     expect(m).toMatchObject({ status: 'LIVE', currentPeriod: 2, pausedElapsedMs: 25 * 60_000 });
     expect(m.periodStartedAt).not.toBeNull();
   }).toPass({ timeout: 45_000 });
+});
+
+test('abandoning asks in words first, and Keep playing calls it off', async ({ page }) => {
+  const { api, matchId } = await liveMatch('Abandon Home', 'Abandon Away');
+  await page.goto(`/matches/${matchId}/live`);
+
+  await page.getByRole('button', { name: 'Abandon match' }).click({ timeout: 60_000 });
+  const ask = page.getByRole('alertdialog', { name: 'Abandon this match?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Keep playing' }).click();
+  await expect(ask).toBeHidden();
+  expect((await send<{ status: string }>(api, 'get', `/api/matches/${matchId}`)).status).toBe(
+    'LIVE',
+  );
+
+  await page.getByRole('button', { name: 'Abandon match' }).click();
+  await page.getByRole('button', { name: 'Abandon the match' }).click();
+  await expect(page).toHaveURL(new RegExp(`/matches/${matchId}$`), { timeout: 60_000 });
+  await expect(async () => {
+    const m = await send<{ status: string }>(api, 'get', `/api/matches/${matchId}`);
+    expect(m.status).toBe('ABANDONED');
+  }).toPass({ timeout: 30_000 });
+});
+
+test('the match page says when names or the score could not load, and Retry fetches them', async ({
+  page,
+}) => {
+  const { api, team: home, roster } = await registerTeam('Retry Home', [{ name: 'Ada Retry' }]);
+  const { team: away } = await registerTeam('Retry Away', []);
+  const match = await send<{ id: string }>(api, 'post', '/api/matches', {
+    sport: 'FOOTBALL',
+    homeTeamId: home.id,
+    awayTeamId: away.id,
+    statTier: 'BASIC',
+    startNow: true,
+  });
+  await send(api, 'post', '/api/sync/events', {
+    matchId: match.id,
+    events: [{ ...goalAt(match.id, 'HOME', 4), playerId: roster[0]!.playerId }],
+  });
+
+  // No names: say so, rather than calling everyone "Player".
+  const players = /\/api\/players(\?.*)?$/;
+  await page.route(players, (r) => r.abort());
+  await page.goto(`/matches/${match.id}`);
+  await expect(page.getByText('Couldn’t load player names')).toBeVisible({ timeout: 60_000 });
+  await page.unroute(players);
+  await page.getByRole('button', { name: 'Retry player names' }).click();
+  await expect(page.getByRole('link', { name: 'Ada Retry' }).first()).toBeVisible();
+
+  // No stats: say so, rather than showing 0–0.
+  const stats = new RegExp(`/api/matches/${match.id}/stats`);
+  await page.route(stats, (r) => r.abort());
+  await page.reload();
+  await expect(page.getByText('Couldn’t load the score')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toHaveCount(0);
+  await page.unroute(stats);
+  await page.getByRole('button', { name: 'Retry the score' }).click();
+  await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible();
 });

@@ -85,10 +85,12 @@ function usePublicStatus(slug: string | undefined) {
 }
 
 function Toggle({
+  label,
   checked,
   disabled,
   onChange,
 }: {
+  label: string;
   checked: boolean;
   disabled?: boolean;
   onChange: (next: boolean) => void;
@@ -97,6 +99,7 @@ function Toggle({
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -107,8 +110,9 @@ function Toggle({
     >
       <span
         className={cn(
-          'ease-spring shadow-button absolute top-0.5 h-6 w-6 rounded-full bg-white transition-transform duration-200',
-          checked ? 'translate-x-[22px]' : 'translate-x-0.5',
+          // Anchored at the track's left edge: 2px in, and 20px further when on, inside the 48px track.
+          'ease-spring shadow-button absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white transition-transform duration-200',
+          checked ? 'translate-x-5' : 'translate-x-0',
         )}
       />
     </button>
@@ -299,6 +303,7 @@ function OrgSettingsScreen() {
                       </p>
                     </div>
                     <Toggle
+                      label="Public page"
                       checked={displayPublic}
                       disabled={publicLoading || togglePublic.isPending}
                       onChange={(next) => togglePublic.mutate(next)}

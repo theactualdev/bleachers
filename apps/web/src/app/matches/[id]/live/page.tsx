@@ -30,7 +30,7 @@ import { ShareButton } from '@/components/share-button';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
-import { QueryErrorState } from '@/components/ui/query-error';
+import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 import { cn, formatClock } from '@/lib/utils';
 
 interface Selection {
@@ -42,7 +42,7 @@ interface Selection {
 function LiveScoring({ id }: { id: string }) {
   const router = useRouter();
   const { data: match, isLoading, isError, error, refetch, act } = useLiveMatch(id);
-  const { data: players } = usePlayers();
+  const { data: players, isError: playersFailed, refetch: refetchPlayers } = usePlayers();
   const sport = match?.sport ?? 'FOOTBALL';
   const tier = match?.statTier ?? 'BASIC';
   const config = useMemo(() => getSportConfig(sport), [sport]);
@@ -76,7 +76,9 @@ function LiveScoring({ id }: { id: string }) {
   const running = status === 'LIVE';
 
   // Two-tap confirms for lifecycle actions that can't be taken back.
-  const [confirming, setConfirming] = useState<null | 'END_PERIOD' | 'END' | 'ABANDON'>(null);
+  const [confirming, setConfirming] = useState<null | 'END_PERIOD' | 'END'>(null);
+  // Abandoning asks in words, in its own panel: the icon sits right beside Full time.
+  const [askingAbandon, setAskingAbandon] = useState(false);
   // A clock change the match couldn't make. Nothing to do with signal: with none, changes queue.
   const [clockError, setClockError] = useState<string | null>(null);
   useEffect(() => {
@@ -242,14 +244,12 @@ function LiveScoring({ id }: { id: string }) {
           <Button
             variant="ghost"
             size="sm"
-            aria-label={confirming === 'ABANDON' ? 'Confirm abandon' : 'Abandon match'}
+            aria-label="Abandon match"
+            aria-expanded={askingAbandon}
             disabled={status === 'COMPLETED' || status === 'ABANDONED' || !canEdit}
-            onClick={() => {
-              if (confirming !== 'ABANDON') return setConfirming('ABANDON');
-              void changeClock({ action: 'ABANDON' }, () => router.push(`/matches/${id}`));
-            }}
+            onClick={() => setAskingAbandon((a) => !a)}
           >
-            <XCircle className={cn('h-4 w-4', confirming === 'ABANDON' && 'text-negative')} />
+            <XCircle className={cn('h-4 w-4', askingAbandon && 'text-negative')} />
           </Button>
           <ShareButton
             path={`/m/${id}`}
@@ -263,6 +263,45 @@ function LiveScoring({ id }: { id: string }) {
       </div>
 
       <div className="space-y-4 p-3">
+        {askingAbandon && (
+          <div
+            role="alertdialog"
+            aria-labelledby="abandon-title"
+            aria-describedby="abandon-hint"
+            className="glass-strong rim space-y-3 rounded-xl p-4"
+            onKeyDown={(e) => e.key === 'Escape' && setAskingAbandon(false)}
+          >
+            <div>
+              <p id="abandon-title" className="text-ink-1 font-semibold">
+                Abandon this match?
+              </p>
+              <p id="abandon-hint" className="text-ink-3 mt-1 text-sm">
+                It stops here without a result, and can’t be restarted.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="glass"
+                className="flex-1"
+                autoFocus
+                onClick={() => setAskingAbandon(false)}
+              >
+                Keep playing
+              </Button>
+              <Button
+                variant="danger"
+                className="flex-1"
+                onClick={() => {
+                  setAskingAbandon(false);
+                  void changeClock({ action: 'ABANDON' }, () => router.push(`/matches/${id}`));
+                }}
+              >
+                Abandon the match
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Scoreboard
           homeName={match.homeTeam.name}
           awayName={match.awayTeam.name}
@@ -306,6 +345,9 @@ function LiveScoring({ id }: { id: string }) {
          * silent — no toast layer exists to catch it.
          */}
         {clockError && <p className="text-negative text-center text-xs">{clockError}</p>}
+        {playersFailed && !players && (
+          <InlineQueryError what="player names" onRetry={() => refetchPlayers()} />
+        )}
 
         {/*
          * Half time stops the clock at the second half's start (45:00, or 30:00 in a match of

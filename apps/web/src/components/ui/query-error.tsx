@@ -26,3 +26,22 @@ export function QueryErrorState({
     </div>
   );
 }
+
+/**
+ * One part of a page that didn't load, said in a line with its own retry, so the rest of the
+ * page stays usable. For what would otherwise quietly fall back: names shown as "Player", a
+ * score shown as 0–0, a section left out.
+ */
+export function InlineQueryError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="glass border-hairline flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5"
+    >
+      <p className="text-ink-2 text-sm">Couldn’t load {what}</p>
+      <Button variant="glass" size="sm" aria-label={`Retry ${what}`} onClick={onRetry}>
+        <RotateCcw className="h-3.5 w-3.5" /> Retry
+      </Button>
+    </div>
+  );
+}
