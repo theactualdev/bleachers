@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ClockActionSchema, CreateMatchSchema } from './match.js';
+import { ClockActionSchema, CreateMatchSchema, UpdateMatchSchema } from './match.js';
 import { RecordEventSchema } from './event.js';
 
 const uuid = '11111111-1111-4111-8111-111111111111';
@@ -46,6 +46,23 @@ describe('CreateMatchSchema half length', () => {
 
   it('is optional: the sport decides when it is left out', () => {
     expect(CreateMatchSchema.parse(base).periodLengthMs).toBeUndefined();
+  });
+});
+
+describe('UpdateMatchSchema', () => {
+  it('takes a new half length on the same terms as a new match', () => {
+    expect(UpdateMatchSchema.parse({ periodLengthMs: 25 * 60_000 }).periodLengthMs).toBe(
+      25 * 60_000,
+    );
+    expect(UpdateMatchSchema.safeParse({ periodLengthMs: 4 * 60_000 }).success).toBe(false);
+  });
+
+  it('takes a kick-off, a venue, or a cleared venue', () => {
+    expect(
+      UpdateMatchSchema.safeParse({ scheduledAt: '2026-12-27T10:30:00.000Z', venue: 'The Rec' })
+        .success,
+    ).toBe(true);
+    expect(UpdateMatchSchema.safeParse({ venue: null }).success).toBe(true);
   });
 });
 

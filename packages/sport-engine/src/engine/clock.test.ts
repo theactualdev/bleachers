@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyClockAction,
+  canChangePeriodLength,
   canRecordInteractive,
   ClockTransitionError,
   deriveElapsedMs,
@@ -294,5 +295,25 @@ describe('canRecordInteractive', () => {
     expect(canRecordInteractive('SCHEDULED')).toBe(false);
     expect(canRecordInteractive('COMPLETED')).toBe(false);
     expect(canRecordInteractive('ABANDONED')).toBe(false);
+  });
+});
+
+describe('canChangePeriodLength', () => {
+  const at = (status: MatchClockState['status'], currentPeriod: number) => ({
+    status,
+    currentPeriod,
+  });
+
+  it('allows a new half length before kick-off and through the first half', () => {
+    expect(canChangePeriodLength(at('SCHEDULED', 1))).toBe(true);
+    expect(canChangePeriodLength(at('LIVE', 1))).toBe(true);
+    expect(canChangePeriodLength(at('PAUSED', 1))).toBe(true);
+  });
+
+  it('refuses one from half time on: the second half already starts at the old length', () => {
+    expect(canChangePeriodLength(at('PAUSED', 2))).toBe(false);
+    expect(canChangePeriodLength(at('LIVE', 2))).toBe(false);
+    expect(canChangePeriodLength(at('COMPLETED', 2))).toBe(false);
+    expect(canChangePeriodLength(at('ABANDONED', 1))).toBe(false);
   });
 });

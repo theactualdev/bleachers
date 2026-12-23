@@ -86,8 +86,11 @@ export const CreateMatchSchema = z
 export type CreateMatchInput = z.infer<typeof CreateMatchSchema>;
 
 export const UpdateMatchSchema = z.object({
+  /** Blank or null clears it. */
   venue: z.string().max(200).nullable().optional(),
   scheduledAt: z.string().datetime({ offset: true }).optional(),
+  /** Only until the first half is over: see `canChangePeriodLength`. */
+  periodLengthMs: PeriodLengthMsSchema.optional(),
   status: MatchStatusSchema.optional(),
   statTier: StatTierSchema.optional(),
   competitionId: IdSchema.nullable().optional(),

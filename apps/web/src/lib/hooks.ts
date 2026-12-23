@@ -21,6 +21,7 @@ import type {
   TeamStats,
   TopScorer,
   UpdateCompetitionInput,
+  UpdateMatchInput,
   UpdatePlayerInput,
   UpdateTeamInput,
 } from '@bleachers/types';
@@ -392,6 +393,26 @@ export function useSetMatchCompetition(id: string) {
       qc.invalidateQueries({ queryKey: ['matches', orgId] });
       qc.invalidateQueries({ queryKey: ['standings', orgId] });
       qc.invalidateQueries({ queryKey: ['top-scorers', orgId] });
+    },
+  });
+}
+
+/**
+ * A match's details: when it kicks off, where, and how long its halves last. Fixture lists show
+ * the kick-off and venue, so every match list is refreshed, as well as the match itself.
+ */
+export function useUpdateMatch(id: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: UpdateMatchInput) => apiPatch<Match>(`/api/matches/${id}`, input),
+    onSuccess: (updated) => {
+      // The PATCH returns the bare row: merge it into the detail, which also has teams and lineups.
+      qc.setQueryData<MatchDetail>(['match', orgId, id], (old) =>
+        old ? { ...old, ...updated } : old,
+      );
+      qc.invalidateQueries({ queryKey: ['match', orgId, id] });
+      qc.invalidateQueries({ queryKey: ['matches', orgId] });
     },
   });
 }

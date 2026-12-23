@@ -7,6 +7,7 @@ import type {
 } from '@bleachers/types';
 import {
   applyClockAction,
+  canChangePeriodLength,
   ClockTransitionError,
   getSportConfig,
   hasSportConfig,
@@ -132,7 +133,7 @@ export class MatchesService {
           sport: input.sport,
           homeTeamId: input.homeTeamId,
           awayTeamId: input.awayTeamId,
-          venue: input.venue ?? null,
+          venue: input.venue?.trim() || null,
           scheduledAt,
           status: input.startNow ? 'LIVE' : 'SCHEDULED',
           periodStartedAt: input.startNow ? new Date() : null,
@@ -173,10 +174,21 @@ export class MatchesService {
   async update(userId: string, id: string, input: UpdateMatchInput) {
     const existing = await this.prisma.match.findUnique({
       where: { id },
-      select: { organizationId: true, sport: true },
+      select: {
+        organizationId: true,
+        sport: true,
+        status: true,
+        currentPeriod: true,
+        periodLengthMs: true,
+      },
     });
     if (!existing) throw new NotFoundException('Match not found');
     await this.members.assertMember(userId, existing.organizationId, 'SCORER');
+    const newHalfLength =
+      input.periodLengthMs !== undefined && input.periodLengthMs !== existing.periodLengthMs;
+    if (newHalfLength && !canChangePeriodLength(existing)) {
+      throw new BadRequestException("The half length can't change once the first half is over");
+    }
     if (input.competitionId !== undefined) {
       await this.assertCompetitionFits(
         input.competitionId,
@@ -187,8 +199,9 @@ export class MatchesService {
     const match = await this.prisma.match.update({
       where: { id },
       data: {
-        ...(input.venue !== undefined ? { venue: input.venue } : {}),
+        ...(input.venue !== undefined ? { venue: input.venue?.trim() || null } : {}),
         ...(input.scheduledAt !== undefined ? { scheduledAt: new Date(input.scheduledAt) } : {}),
+        ...(newHalfLength ? { periodLengthMs: input.periodLengthMs } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.statTier !== undefined ? { statTier: input.statTier } : {}),
         ...(input.competitionId !== undefined ? { competitionId: input.competitionId } : {}),

@@ -1,16 +1,21 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import type { Competition, Player, RosterEntryWithPlayer, Team } from '@bleachers/types';
+import { canChangePeriodLength } from '@bleachers/sport-engine';
+import type { Competition, Match, Player, RosterEntryWithPlayer, Team } from '@bleachers/types';
 import { ApiError } from '@/lib/api';
 import {
   useRemoveFromRoster,
   useSetJerseyNumber,
   useUpdateCompetition,
+  useUpdateMatch,
   useUpdatePlayer,
   useUpdateTeam,
 } from '@/lib/hooks';
+import { HalfLengthPicker } from '@/components/half-length-picker';
+import { KickoffFields, VenueField } from '@/components/kickoff-fields';
 import { ColourSwatches } from '@/components/team-registration-form';
+import { kickoffFromInputs, kickoffInputs } from '@/lib/kickoff';
 import { Button } from '@/components/ui/button';
 import { ImagePicker } from '@/components/ui/image-picker';
 import { Input, Label } from '@/components/ui/input';
@@ -305,6 +310,73 @@ function EditCompetitionForm({
       <NameField label="Competition name" value={name} onChange={setName} />
       {update.isError && <SaveError error={update.error} />}
       <SaveButton disabled={!name.trim()} pending={update.isPending} />
+    </form>
+  );
+}
+
+// ── Match ────────────────────────────────────────────────────────────────────
+
+export function EditMatchSheet({
+  match,
+  open,
+  onClose,
+}: {
+  match: Match;
+  open: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Match details">
+      <EditMatchForm match={match} onDone={onClose} />
+    </Sheet>
+  );
+}
+
+/**
+ * When and where a match is played, and how long its halves last. The half length is offered
+ * until the first half is over; after that the clock has counted on it, so it's only shown.
+ */
+function EditMatchForm({ match, onDone }: { match: Match; onDone: () => void }) {
+  const update = useUpdateMatch(match.id);
+  const initial = kickoffInputs(match.scheduledAt);
+  const [date, setDate] = useState(initial.date);
+  const [time, setTime] = useState(initial.time);
+  const [venue, setVenue] = useState(match.venue ?? '');
+  const [halfMinutes, setHalfMinutes] = useState(Math.round(match.periodLengthMs / 60_000));
+  const kickoff = kickoffFromInputs(date, time);
+  const halfLengthOpen = canChangePeriodLength(match);
+
+  function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!kickoff) return;
+    // Left alone, the kick-off keeps its exact moment rather than being rounded to the minute.
+    const moved = date !== initial.date || time !== initial.time;
+    update.mutate(
+      {
+        ...(moved ? { scheduledAt: kickoff } : {}),
+        venue: venue.trim() || null,
+        ...(halfLengthOpen ? { periodLengthMs: halfMinutes * 60_000 } : {}),
+      },
+      { onSuccess: onDone },
+    );
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <KickoffFields date={date} time={time} onDate={setDate} onTime={setTime} />
+      <VenueField value={venue} onChange={setVenue} />
+      {halfLengthOpen ? (
+        <HalfLengthPicker value={halfMinutes} onChange={setHalfMinutes} />
+      ) : (
+        <div>
+          <p className="text-eyebrow text-ink-3 mb-1">Half length</p>
+          <p className="text-ink-2 text-sm">
+            {halfMinutes} minutes a half. It can&apos;t change once the first half is over.
+          </p>
+        </div>
+      )}
+      {update.isError && <SaveError error={update.error} />}
+      <SaveButton disabled={!kickoff} pending={update.isPending} />
     </form>
   );
 }

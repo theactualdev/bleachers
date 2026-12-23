@@ -1,11 +1,13 @@
 'use client';
 
-import { use } from 'react';
+import { use, useState } from 'react';
 import Link from 'next/link';
-import { Download, ExternalLink, Play } from 'lucide-react';
+import { Download, ExternalLink, Pencil, Play } from 'lucide-react';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
 import type { Sport, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
+import { EditMatchSheet } from '@/components/edit-sheets';
+import { KickoffTime } from '@/components/kickoff-time';
 import { PageHeader } from '@/components/page-header';
 import {
   useCompetition,
@@ -57,6 +59,7 @@ function MatchDetail({ id }: { id: string }) {
   const { data: competition } = useCompetition(match?.competitionId ?? '');
   const now = useNow(match?.status === 'LIVE');
   const canEdit = useCanEdit();
+  const [editingDetails, setEditingDetails] = useState(false);
 
   if (isError && !match) {
     return (
@@ -131,7 +134,7 @@ function MatchDetail({ id }: { id: string }) {
               : match.status === 'ABANDONED'
                 ? 'Abandoned'
                 : match.status === 'SCHEDULED'
-                  ? new Date(match.scheduledAt).toLocaleTimeString([], {
+                  ? new Date(match.scheduledAt).toLocaleTimeString('en-GB', {
                       hour: '2-digit',
                       minute: '2-digit',
                     })
@@ -144,6 +147,24 @@ function MatchDetail({ id }: { id: string }) {
           homeHref={`/teams/${match.homeTeamId}`}
           awayHref={`/teams/${match.awayTeamId}`}
         />
+
+        {/* When and where: what a parent asks first about a fixture. */}
+        <div className="-mt-1 flex items-center justify-between gap-3 px-1">
+          <p className="text-ink-2 min-w-0 text-sm">
+            <KickoffTime iso={match.scheduledAt} className="tabnums" />
+            {match.venue && <span className="text-ink-3"> · {match.venue}</span>}
+          </p>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setEditingDetails(true)}
+            >
+              <Pencil className="h-3.5 w-3.5" /> Edit details
+            </Button>
+          )}
+        </div>
 
         {stats && stats.scoreByPeriod.length > 1 && (
           <PeriodScores scores={stats.scoreByPeriod} periodLabel={config.periods.periodLabel} />
@@ -280,6 +301,13 @@ function MatchDetail({ id }: { id: string }) {
           </Card>
         )}
       </div>
+      {canEdit && (
+        <EditMatchSheet
+          match={match}
+          open={editingDetails}
+          onClose={() => setEditingDetails(false)}
+        />
+      )}
     </>
   );
 }

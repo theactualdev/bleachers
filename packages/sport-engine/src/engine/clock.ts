@@ -86,6 +86,15 @@ export type ClockActionInput = {
   period?: number;
 };
 
+/**
+ * Whether a match's half length can still change: before kick-off and through the first half.
+ * From half time on, the clock already stands at the old length, which the second half counts on.
+ */
+export function canChangePeriodLength(state: Pick<MatchClockState, 'status' | 'currentPeriod'>) {
+  if (state.status === 'SCHEDULED') return true;
+  return (state.status === 'LIVE' || state.status === 'PAUSED') && state.currentPeriod === 1;
+}
+
 export class ClockTransitionError extends Error {
   constructor(message: string) {
     super(message);

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { type RosterRow, clubApi, registerTeam, send } from './helpers/club-api';
+import { liveMatch } from './helpers/matches';
 
 /**
  * Editing what a club has already set up: a team's name and colour, a squad's shirt numbers and
@@ -174,4 +175,88 @@ test('a new club sees competitions on the home page before it has any', async ({
   await expect(page.getByText('No matches yet')).toBeVisible({ timeout: 60_000 });
   await page.getByRole('link', { name: 'Start a competition' }).click();
   await expect(page).toHaveURL(/\/competitions\/new$/, { timeout: 60_000 });
+});
+
+interface MatchRow {
+  id: string;
+  homeTeam: { name: string };
+  scheduledAt: string;
+  venue: string | null;
+  periodLengthMs: number;
+}
+
+test('a match saved for later keeps its day, kick-off and venue, and a scorer can change them', async ({
+  page,
+}) => {
+  // Unique per run: a CI retry plays this again in the same club.
+  const tag = Date.now().toString(36).slice(-5);
+  const homeName = `Later Home ${tag}`;
+  const awayName = `Later Away ${tag}`;
+  const { api } = await registerTeam(homeName, []);
+  await registerTeam(awayName, []);
+
+  await page.goto('/matches/new');
+  const side = (label: string) =>
+    page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
+  await side('Home').getByRole('button', { name: homeName }).click({ timeout: 60_000 });
+  await side('Away').getByRole('button', { name: awayName }).click();
+  await page.getByRole('button', { name: 'Next: Lineups' }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+  await page.getByLabel('Venue').fill('Hackney Marshes, pitch 3');
+  const later = page.getByRole('button', { name: 'Save for later' });
+  // Saving for later needs to know when: no more fixtures dated the moment they were made.
+  await expect(later).toBeDisabled();
+  await page.getByLabel('Date').fill('2027-01-09');
+  await page.getByLabel('Kick-off time').fill('10:30');
+  await later.click();
+
+  await expect(page).toHaveURL(/localhost:3000\/$/, { timeout: 60_000 });
+  const card = page.getByRole('link').filter({ hasText: homeName });
+  await expect(card).toContainText('Sat 9 Jan, 10:30', { timeout: 30_000 });
+  await expect(card).toContainText('Hackney Marshes, pitch 3');
+
+  const saved = (await send<MatchRow[]>(api, 'get', '/api/matches')).find(
+    (m) => m.homeTeam.name === homeName,
+  )!;
+  expect(saved.scheduledAt).toBe(new Date('2027-01-09T10:30').toISOString());
+
+  // The kick-off moves, the ground changes, and the halves turn out shorter than planned.
+  await page.goto(`/matches/${saved.id}`);
+  await page.getByRole('button', { name: 'Edit details' }).click({ timeout: 60_000 });
+  const sheet = page.getByRole('dialog', { name: 'Match details' });
+  await sheet.getByLabel('Kick-off time').fill('11:15');
+  await sheet.getByLabel('Venue').fill('The Rec');
+  await sheet.getByRole('radio', { name: '25 min' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByText('Sat 9 Jan, 11:15')).toBeVisible();
+  await expect(page.getByText('The Rec')).toBeVisible();
+
+  const changed = await send<MatchRow>(api, 'get', `/api/matches/${saved.id}`);
+  expect(changed.scheduledAt).toBe(new Date('2027-01-09T11:15').toISOString());
+  expect(changed.venue).toBe('The Rec');
+  expect(changed.periodLengthMs).toBe(25 * 60_000);
+
+  // Parents see it coming up on the club's public page, at its new time.
+  await send(api, 'patch', `/api/orgs/${api.orgId}`, { isPublic: true });
+  const me = await send<{ memberships: { orgId: string; slug: string }[] }>(api, 'get', '/api/me');
+  await page.goto(`/o/${me.memberships.find((m) => m.orgId === api.orgId)!.slug}`);
+  const fixture = page.locator(`a[href="/m/${saved.id}"]`);
+  await expect(fixture.locator('time')).toHaveText('Sat 9 Jan11:15', { timeout: 60_000 });
+});
+
+test('once the first half is over, a match’s half length is shown but no longer offered', async ({
+  page,
+}) => {
+  const { api, matchId } = await liveMatch('Locked Home', 'Locked Away', {
+    periodLengthMs: 30 * 60_000,
+  });
+  await send(api, 'post', `/api/matches/${matchId}/clock`, { action: 'END_PERIOD' });
+
+  await page.goto(`/matches/${matchId}`);
+  await page.getByRole('button', { name: 'Edit details' }).click({ timeout: 60_000 });
+  const sheet = page.getByRole('dialog', { name: 'Match details' });
+  await expect(sheet.getByText('30 minutes a half')).toBeVisible();
+  await expect(sheet.getByRole('radiogroup')).toHaveCount(0);
 });

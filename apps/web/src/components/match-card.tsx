@@ -6,6 +6,7 @@ import type { Match, Team, TeamColors } from '@bleachers/types';
 import { useMatchStats } from '@/lib/hooks';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge, LiveDot } from '@/components/ui/misc';
+import { KickoffTime } from '@/components/kickoff-time';
 
 type MatchWithTeams = Match & { homeTeam: Team; awayTeam: Team };
 
@@ -56,6 +57,10 @@ export function MatchCard({ match }: { match: MatchWithTeams }) {
             {live ? (
               <Badge variant="live">
                 <LiveDot /> Live
+              </Badge>
+            ) : match.status === 'SCHEDULED' ? (
+              <Badge variant="muted">
+                <KickoffTime iso={match.scheduledAt} />
               </Badge>
             ) : (
               <Badge variant="muted">{match.status}</Badge>

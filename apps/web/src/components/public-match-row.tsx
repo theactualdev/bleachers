@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { KickoffTime } from '@/components/kickoff-time';
 import { Badge, LiveDot } from '@/components/ui/misc';
 import { isHalfTime, type ClockFields } from '@/lib/match-clock';
 
@@ -48,12 +49,12 @@ function statusBadge(m: PublicMatchRowData) {
       </Badge>
     );
   }
-  const label =
-    m.status === 'COMPLETED'
-      ? 'FT'
-      : m.status === 'ABANDONED'
-        ? 'Abandoned'
-        : new Date(m.scheduledAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  // A fixture: the day and the kick-off, which is what a parent needs to get there. Two short
+  // lines rather than a badge, so the team names beside it keep their room.
+  if (m.status === 'SCHEDULED') {
+    return <KickoffTime iso={m.scheduledAt} stacked className="text-ink-3 shrink-0 text-xs" />;
+  }
+  const label = m.status === 'COMPLETED' ? 'FT' : 'Abandoned';
   return (
     <Badge variant="muted" className="shrink-0">
       {label}

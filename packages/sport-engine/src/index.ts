@@ -17,6 +17,7 @@ export {
 export { aggregatePlayerCareer, computeTeamStats, type TeamMatchResult } from './engine/career.js';
 export {
   applyClockAction,
+  canChangePeriodLength,
   canRecordInteractive,
   ClockTransitionError,
   deriveElapsedMs,

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
 import type { MatchStats, MatchStatus, Sport } from '@bleachers/types';
 
+import { KickoffTime } from '@/components/kickoff-time';
 import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { API_URL } from '@/lib/api-url';
@@ -92,13 +93,17 @@ export function PublicMatchView({ id }: { id: string }) {
           }`}
         >
           {live && <span className="bg-live h-1.5 w-1.5 animate-pulse rounded-full" />}
-          {isHalfTime(match)
-            ? 'Half time'
-            : isInPlay(match.status)
-              ? `${formatClock(deriveElapsedMs(match, now))} · ${clockCaption(match, deriveElapsedMs(match, now))}`
-              : match.status === 'COMPLETED'
-                ? 'FT'
-                : match.status}
+          {isHalfTime(match) ? (
+            'Half time'
+          ) : isInPlay(match.status) ? (
+            `${formatClock(deriveElapsedMs(match, now))} · ${clockCaption(match, deriveElapsedMs(match, now))}`
+          ) : match.status === 'COMPLETED' ? (
+            'FT'
+          ) : match.status === 'SCHEDULED' ? (
+            <KickoffTime iso={match.scheduledAt} />
+          ) : (
+            match.status
+          )}
         </span>
       </header>
 
@@ -116,7 +121,14 @@ export function PublicMatchView({ id }: { id: string }) {
             <span className="text-ink-1 truncate font-semibold">{homeTeam.name}</span>
           </div>
           <div className="font-display tabnums text-ink-1 text-score flex items-center gap-2 leading-none">
-            {stats.score[0]} <span className="text-ink-3 text-3xl">·</span> {stats.score[1]}
+            {match.status === 'SCHEDULED' ? (
+              // Not played yet: no 0–0 it hasn't got.
+              <span className="text-ink-3 text-3xl">v</span>
+            ) : (
+              <>
+                {stats.score[0]} <span className="text-ink-3 text-3xl">·</span> {stats.score[1]}
+              </>
+            )}
           </div>
           <div className="flex flex-row-reverse items-center gap-2.5">
             <TeamMark team={awayTeam} className="h-7 w-7" />

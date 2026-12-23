@@ -20,6 +20,8 @@ interface PublicOrgProfile {
   org: { name: string; slug: string; logo: string | null };
   teams: PublicTeam[];
   recentMatches: PublicMatchRowData[];
+  /** Fixtures not yet played, soonest first. */
+  upcomingMatches: PublicMatchRowData[];
   competitions: { id: string; name: string; format: CompetitionFormat }[];
 }
 
@@ -54,7 +56,7 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
   const data = await getOrg(slug);
   if (!data) notFound();
 
-  const { org, teams, recentMatches, competitions } = data;
+  const { org, teams, recentMatches, upcomingMatches, competitions } = data;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-5">
@@ -118,6 +120,17 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
                   {formatLabel(c.format)} ›
                 </span>
               </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {upcomingMatches.length > 0 && (
+        <section className="mt-5">
+          <h2 className="text-eyebrow text-ink-3 mb-2 px-1">Coming up</h2>
+          <div className="space-y-2">
+            {upcomingMatches.map((m) => (
+              <PublicMatchRow key={m.id} match={m} />
             ))}
           </div>
         </section>

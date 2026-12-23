@@ -3,13 +3,16 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { ChevronRight, Play, Plus, X, Zap } from 'lucide-react';
+import { CalendarClock, ChevronRight, Play, Plus, X } from 'lucide-react';
 import { getSportConfig } from '@bleachers/sport-engine';
 import type { LineupSelection, Sport, Team } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
+import { HalfLengthPicker } from '@/components/half-length-picker';
+import { KickoffFields, VenueField } from '@/components/kickoff-fields';
 import { PageHeader } from '@/components/page-header';
 import { TeamRegistrationForm } from '@/components/team-registration-form';
 import { useCompetitions, useCreateMatch, useMatches, useRoster, useTeams } from '@/lib/hooks';
+import { kickoffFromInputs } from '@/lib/kickoff';
 import { suggestedHalfLengthMs } from '@/lib/match-clock';
 import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -22,8 +25,6 @@ import { cn } from '@/lib/utils';
 /** Only football has a scoring engine so far, so every match made here is football. */
 const SPORT: Sport = 'FOOTBALL';
 
-/** The half lengths on offer, in minutes: youth formats run from 10-minute halves up to 45. */
-const HALF_LENGTHS = [10, 15, 20, 25, 30, 35, 40, 45];
 const MINUTE_MS = 60_000;
 
 function CreateMatchFlow() {
@@ -40,6 +41,11 @@ function CreateMatchFlow() {
   const [competitionId, setCompetitionId] = useState('');
   // Null until the scorer picks one: until then, what these teams played to last time.
   const [halfMinutes, setHalfMinutes] = useState<number | null>(null);
+  const [venue, setVenue] = useState('');
+  // Saving for later needs both: a fixture dated the moment it was made tells parents nothing.
+  const [kickoffDate, setKickoffDate] = useState('');
+  const [kickoffTime, setKickoffTime] = useState('');
+  const kickoff = kickoffFromInputs(kickoffDate, kickoffTime);
   const [homeOut, setHomeOut] = useState<Set<string>>(new Set());
   const [awayOut, setAwayOut] = useState<Set<string>>(new Set());
   // Bumped each time the embedded form creates a team, so it remounts empty for the next one.
@@ -79,6 +85,9 @@ function CreateMatchFlow() {
       sport: SPORT,
       homeTeamId,
       awayTeamId,
+      venue: venue.trim() || undefined,
+      // Started now, it kicks off now; saved for later, at the day and time picked.
+      scheduledAt: startNow ? undefined : (kickoff ?? undefined),
       statTier: tier,
       periodLengthMs: halfLength * MINUTE_MS,
       competitionId: competitionId || undefined,
@@ -187,6 +196,7 @@ function CreateMatchFlow() {
             className="space-y-4"
           >
             <CompetitionPicker value={competitionId} onChange={setCompetitionId} />
+            <VenueField value={venue} onChange={setVenue} />
             <HalfLengthPicker value={halfLength} onChange={setHalfMinutes} />
             <div>
               <p className="text-eyebrow text-ink-3 mb-2">Stat detail</p>
@@ -216,15 +226,32 @@ function CreateMatchFlow() {
               <Button size="lg" disabled={create.isPending} onClick={() => start(true)}>
                 {create.isPending ? <Spinner /> : <Play className="h-5 w-5" />} Start match now
               </Button>
+            </div>
+            <section aria-labelledby="save-for-later" className="glass space-y-3 rounded-xl p-4">
+              <div>
+                <h2 id="save-for-later" className="text-ink-1 text-sm font-semibold">
+                  Or save it for later
+                </h2>
+                <p className="text-ink-3 mt-0.5 text-xs">
+                  Pick the day and kick-off time. Parents see it on the club page.
+                </p>
+              </div>
+              <KickoffFields
+                date={kickoffDate}
+                time={kickoffTime}
+                onDate={setKickoffDate}
+                onTime={setKickoffTime}
+              />
               <Button
                 size="lg"
                 variant="outline"
-                disabled={create.isPending}
+                className="w-full"
+                disabled={create.isPending || !kickoff}
                 onClick={() => start(false)}
               >
-                <Zap className="h-5 w-5" /> Save as scheduled
+                <CalendarClock className="h-5 w-5" /> Save for later
               </Button>
-            </div>
+            </section>
             <Button variant="ghost" className="w-full" onClick={() => setStep(1)}>
               Back
             </Button>
@@ -232,48 +259,6 @@ function CreateMatchFlow() {
         )}
       </div>
     </>
-  );
-}
-
-/**
- * How long each half lasts. Youth matches rarely play 45: under-12s often play 30, younger teams
- * less. The clock uses it for half time and added time.
- */
-function HalfLengthPicker({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (minutes: number) => void;
-}) {
-  return (
-    <div>
-      <p id="half-length" className="text-eyebrow text-ink-3 mb-2">
-        Half length
-      </p>
-      <div role="radiogroup" aria-labelledby="half-length" className="flex flex-wrap gap-2">
-        {HALF_LENGTHS.map((minutes) => (
-          <button
-            key={minutes}
-            type="button"
-            role="radio"
-            aria-checked={value === minutes}
-            onClick={() => onChange(minutes)}
-            className={cn(
-              'ease-spring rounded-pill tabnums h-9 px-3.5 text-sm font-semibold transition-all duration-200 active:scale-95',
-              value === minutes
-                ? 'bg-brand text-brand-ink shadow-button'
-                : 'glass text-ink-2 hover:text-ink-1',
-            )}
-          >
-            {minutes} min
-          </button>
-        ))}
-      </div>
-      <p className="text-ink-3 mt-1.5 text-xs">
-        Each half. Time past it counts as added time ({value}+2&apos;).
-      </p>
-    </div>
   );
 }
 

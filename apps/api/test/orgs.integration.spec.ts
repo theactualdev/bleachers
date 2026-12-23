@@ -149,4 +149,37 @@ describe('Organizations (integration)', () => {
     const profile = await orgs.publicProfile(org.slug);
     expect(profile.recentMatches.map((m) => m.id)).toContain(paused.id);
   });
+
+  it('public profile lists the fixtures coming up, soonest first, apart from results', async () => {
+    const [home, away] = await prisma.team.findMany({
+      where: { organizationId: orgId },
+      orderBy: { name: 'asc' },
+      take: 2,
+    });
+    const day = 24 * 60 * 60_000;
+    const fixture = (inDays: number) =>
+      prisma.match.create({
+        data: {
+          sport: 'FOOTBALL',
+          homeTeamId: home!.id,
+          awayTeamId: away!.id,
+          scheduledAt: new Date(Date.now() + inDays * day),
+          status: 'SCHEDULED',
+          organizationId: orgId,
+          createdById: ownerId,
+        },
+      });
+    const nextWeek = await fixture(7);
+    const tomorrow = await fixture(1);
+    // Never played and long past: a fixture that fell through, not one coming up.
+    const stale = await fixture(-3);
+
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+    const profile = await orgs.publicProfile(org.slug);
+    const upcoming = profile.upcomingMatches.map((m) => m.id);
+    expect(upcoming.indexOf(tomorrow.id)).toBeGreaterThanOrEqual(0);
+    expect(upcoming.indexOf(tomorrow.id)).toBeLessThan(upcoming.indexOf(nextWeek.id));
+    expect(upcoming).not.toContain(stale.id);
+    expect(profile.recentMatches.map((m) => m.id)).not.toContain(tomorrow.id);
+  });
 });

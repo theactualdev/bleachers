@@ -179,6 +179,19 @@ export class OrgsService {
       const stats = reduceMatch(getSportConfig(m.sport), m.id, events.map(toEvent), m.statTier);
       return { ...m, homeScore: stats.score[0], awayScore: stats.score[1] };
     });
+    // Fixtures coming up, soonest first. One that was due over a day ago and never kicked off
+    // fell through: it isn't coming up any more.
+    const fixtures = await this.prisma.match.findMany({
+      where: {
+        organizationId: org.id,
+        status: 'SCHEDULED',
+        scheduledAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+      },
+      orderBy: { scheduledAt: 'asc' },
+      take: 10,
+      include: { homeTeam: true, awayTeam: true },
+    });
+    const upcomingMatches = fixtures.map((m) => ({ ...m, homeScore: 0, awayScore: 0 }));
     // Each links to the competition's public page (table and top scorers).
     const competitions = await this.prisma.competition.findMany({
       where: { organizationId: org.id },
@@ -189,6 +202,7 @@ export class OrgsService {
       org: { name: org.name, slug: org.slug, logo: org.logo },
       teams,
       recentMatches,
+      upcomingMatches,
       competitions,
     };
   }
