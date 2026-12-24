@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { CalendarClock, ChevronRight, Play, Plus, X } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, Play, Plus, X } from 'lucide-react';
 import { getSportConfig } from '@bleachers/sport-engine';
 import type { LineupSelection, Sport, Team } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
@@ -14,12 +14,13 @@ import { TeamRegistrationForm } from '@/components/team-registration-form';
 import { useCompetitions, useCreateMatch, useMatches, useRoster, useTeams } from '@/lib/hooks';
 import { kickoffFromInputs } from '@/lib/kickoff';
 import { suggestedHalfLengthMs } from '@/lib/match-clock';
+import { byShirtNumber } from '@/lib/roster';
 import { useSettled } from '@/lib/use-settled';
 import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton, Spinner } from '@/components/ui/misc';
-import { QueryErrorState } from '@/components/ui/query-error';
+import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 import { Select } from '@/components/ui/select';
 import { cn, uuid } from '@/lib/utils';
 
@@ -57,8 +58,10 @@ function CreateMatchFlow() {
 
   const canNextTeams = homeTeamId && awayTeamId && homeTeamId !== awayTeamId;
 
-  const { data: homeRoster } = useRoster(homeTeamId);
-  const { data: awayRoster } = useRoster(awayTeamId);
+  const homeSquad = useRoster(homeTeamId);
+  const awaySquad = useRoster(awayTeamId);
+  const homeRoster = homeSquad.data;
+  const awayRoster = awaySquad.data;
 
   const homeLineup: LineupSelection[] = useMemo(
     () =>
@@ -176,15 +179,20 @@ function CreateMatchFlow() {
             animate={{ opacity: 1, x: 0 }}
             className="space-y-4"
           >
+            {((homeRoster?.length ?? 0) > 0 || (awayRoster?.length ?? 0) > 0) && (
+              <p className="text-ink-2 text-sm">
+                Everyone starts in. Tap anyone who isn’t playing today.
+              </p>
+            )}
             <LineupPicker
               title={teams?.find((t) => t.id === homeTeamId)?.name ?? 'Home'}
-              roster={homeRoster ?? []}
+              squad={homeSquad}
               out={homeOut}
               toggle={(pid) => setHomeOut((s) => toggle(s, pid))}
             />
             <LineupPicker
               title={teams?.find((t) => t.id === awayTeamId)?.name ?? 'Away'}
-              roster={awayRoster ?? []}
+              squad={awaySquad}
               out={awayOut}
               toggle={(pid) => setAwayOut((s) => toggle(s, pid))}
             />
@@ -423,35 +431,64 @@ function CompetitionPicker({ value, onChange }: { value: string; onChange: (id: 
 
 function LineupPicker({
   title,
-  roster,
+  squad: { data: roster, isError, refetch },
   out,
   toggle,
 }: {
   title: string;
-  roster: { playerId: string; jerseyNumber: string | null; player: { name: string } }[];
+  squad: ReturnType<typeof useRoster>;
   out: Set<string>;
   toggle: (playerId: string) => void;
 }) {
+  const titleId = useId();
+  const sorted = useMemo(() => [...(roster ?? [])].sort(byShirtNumber), [roster]);
+  const playing = sorted.filter((r) => !out.has(r.playerId)).length;
+
   return (
-    <Card className="p-4">
-      <p className="text-ink-1 mb-3 text-sm font-semibold">{title}</p>
-      {roster.length === 0 ? (
+    <Card role="group" aria-labelledby={titleId} className="p-4">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <p id={titleId} className="text-ink-1 min-w-0 truncate text-sm font-semibold">
+          {title}
+        </p>
+        {sorted.length > 0 && (
+          <p role="status" className="text-ink-2 tabnums shrink-0 text-xs font-medium">
+            {playing === sorted.length ? `All ${playing}` : `${playing} of ${sorted.length}`}{' '}
+            playing
+          </p>
+        )}
+      </div>
+      {!roster ? (
+        isError ? (
+          <InlineQueryError what="this squad" onRetry={() => refetch()} />
+        ) : (
+          <Skeleton className="h-9 w-full" />
+        )
+      ) : roster.length === 0 ? (
         <p className="text-ink-3 text-xs">No roster — add players on the team page.</p>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {roster.map((r) => {
+          {sorted.map((r) => {
             const inLineup = !out.has(r.playerId);
+            // The tick goes as well as the colour, and its space stays, so nothing jumps along
+            // the row as people are tapped out.
             return (
               <button
                 key={r.playerId}
+                type="button"
+                aria-pressed={inLineup}
                 onClick={() => toggle(r.playerId)}
                 className={cn(
-                  'ease-spring rounded-pill border px-3 py-1.5 text-sm font-medium transition-all duration-200 active:scale-95',
+                  'ease-spring rounded-pill flex min-h-10 items-center gap-1.5 border py-1.5 pl-2.5 pr-3.5 text-left text-sm font-medium transition-all duration-200 active:scale-95',
                   inLineup
                     ? 'border-brand/50 bg-brand/10 text-ink-1'
-                    : 'border-hairline text-ink-3 line-through',
+                    : 'border-hairline text-ink-3 border-dashed',
                 )}
               >
+                {inLineup ? (
+                  <Check className="text-brand h-4 w-4 shrink-0" aria-hidden />
+                ) : (
+                  <X className="h-4 w-4 shrink-0" aria-hidden />
+                )}
                 {r.jerseyNumber ? `${r.jerseyNumber} · ` : ''}
                 {r.player.name}
               </button>

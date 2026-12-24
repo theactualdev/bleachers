@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useMemo, useState } from 'react';
+import { use, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Pencil, UserPlus } from 'lucide-react';
 import type { RosterEntryWithPlayer } from '@bleachers/types';
@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/page-header';
 import {
   useAddToRoster,
   useCreateTeamPlayer,
+  useCreateTeamPlayers,
   usePlayers,
   useRoster,
   useTeamMatches,
@@ -18,9 +19,12 @@ import {
 } from '@/lib/hooks';
 import { ApiError } from '@/lib/api';
 import { useCanEdit } from '@/lib/org-store';
+import { byShirtNumber } from '@/lib/roster';
+import { splitNew, type SquadPlayer } from '@/lib/squad-list';
 import { EditTeamSheet, RosterEntrySheet } from '@/components/edit-sheets';
 import { FormStrip } from '@/components/form-strip';
 import { MatchCard } from '@/components/match-card';
+import { PasteSquad } from '@/components/paste-squad-sheet';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -34,9 +38,15 @@ function errorMessage(e: unknown, fallback: string) {
   return e instanceof ApiError ? e.message : fallback;
 }
 
-/** Compact "add a brand-new player straight onto this roster" form. */
+const onTeam = (roster: RosterEntryWithPlayer[]) =>
+  roster.map((r) => ({ name: r.player.name, jerseyNumber: r.jerseyNumber }));
+
+/** Brand-new players straight onto this roster: one at a time, or a whole list pasted in. */
 function NewPlayerForm({ teamId }: { teamId: string }) {
+  const { data: roster, refetch } = useRoster(teamId);
   const createPlayer = useCreateTeamPlayer(teamId);
+  const createPlayers = useCreateTeamPlayers(teamId);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [jerseyNumber, setJerseyNumber] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
@@ -54,6 +64,16 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
     setName('');
     setJerseyNumber('');
     setPhoto(null);
+    // Ready for the next one.
+    nameRef.current?.focus();
+  }
+
+  async function addList(players: SquadPlayer[]) {
+    // Look first: an earlier try may have got through with only its answer lost, and sending the
+    // same list again would add everyone twice.
+    const { data } = await refetch({ throwOnError: true });
+    const { fresh } = splitNew(players, onTeam(data ?? []), players.length);
+    if (fresh.length > 0) await createPlayers.mutateAsync({ players: fresh });
   }
 
   return (
@@ -64,12 +84,15 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
           <ImagePicker value={photo} onChange={setPhoto} shape="circle" />
           <div className="flex min-w-0 flex-1 gap-2">
             <Input
+              ref={nameRef}
+              aria-label="Player name"
               placeholder="Player name…"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="flex-1"
             />
             <Input
+              aria-label="Shirt number"
               placeholder="#"
               value={jerseyNumber}
               onChange={(e) => setJerseyNumber(e.target.value.replace(/\D/g, '').slice(0, 3))}
@@ -87,6 +110,12 @@ function NewPlayerForm({ teamId }: { teamId: string }) {
           {createPlayer.isPending ? <Spinner /> : <UserPlus className="h-4 w-4" />} Add player
         </Button>
       </form>
+      {/* Only once the squad is known, so the list can say who's there already. */}
+      {roster && (
+        <div className="mt-2">
+          <PasteSquad taken={onTeam(roster)} onAdd={addList} />
+        </div>
+      )}
     </Card>
   );
 }
@@ -115,25 +144,9 @@ function TeamProfile({ id }: { id: string }) {
 
   const rosterIds = new Set(roster?.map((r) => r.playerId) ?? []);
 
-  /**
-   * Shirt-number order, the way a team sheet reads. Players without a number
-   * fall to the bottom rather than sorting as zero, then alphabetically.
-   *
-   * Sorted into a copy on purpose: `sort` mutates in place, and `roster` is the
-   * array React Query is caching.
-   */
-  const sortedRoster = useMemo(
-    () =>
-      [...(roster ?? [])].sort((a, b) => {
-        // Jersey numbers are stored as strings so "00" and "007" round-trip, so
-        // compare them numerically — sorting the strings would put "10" before
-        // "2". The schema guarantees 1–3 digits, so Number() is safe here.
-        const an = a.jerseyNumber == null ? Number.POSITIVE_INFINITY : Number(a.jerseyNumber);
-        const bn = b.jerseyNumber == null ? Number.POSITIVE_INFINITY : Number(b.jerseyNumber);
-        return an === bn ? a.player.name.localeCompare(b.player.name) : an - bn;
-      }),
-    [roster],
-  );
+  // Sorted into a copy on purpose: `sort` mutates in place, and `roster` is the array React
+  // Query is caching.
+  const sortedRoster = useMemo(() => [...(roster ?? [])].sort(byShirtNumber), [roster]);
 
   // Available players + a subtext of the other teams each one already plays for.
   const options: SelectOption[] = (players ?? [])

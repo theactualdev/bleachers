@@ -4,6 +4,7 @@ import type {
   AddRosterEntryInput,
   CreateTeamInput,
   CreateTeamPlayerInput,
+  CreateTeamPlayersInput,
   RegisterTeamInput,
   UpdateTeamInput,
 } from '@bleachers/types';
@@ -65,11 +66,6 @@ export class TeamsService {
    * Composite registration: creates the team, its team-born players, and their
    * roster entries in one transaction. Players have no standalone existence
    * outside a team — they are always created as part of registering onto one.
-   *
-   * Player/roster ids are generated client-side and rows are batch-inserted so the
-   * transaction does a constant number of round trips regardless of roster size
-   * (up to 40) — sequential per-row round trips were blowing past Prisma's default
-   * interactive-transaction timeout against the hosted DB's latency.
    */
   async register(userId: string, orgId: string, input: RegisterTeamInput) {
     await this.members.assertMember(userId, orgId, 'SCORER');
@@ -85,43 +81,58 @@ export class TeamsService {
         },
       });
 
-      if (input.players.length === 0) {
-        return { team, roster: [] };
-      }
-
-      const rows = input.players.map((p) => ({ playerId: randomUUID(), input: p }));
-      await tx.player.createMany({
-        data: rows.map((r) => ({
-          id: r.playerId,
-          name: r.input.name,
-          photo: r.input.photo ?? null,
-          dateOfBirth: null,
-          organizationId: orgId,
-          createdById: userId,
-        })),
-      });
-      await tx.rosterEntry.createMany({
-        data: rows.map((r) => ({
-          teamId: team.id,
-          playerId: r.playerId,
-          jerseyNumber: r.input.jerseyNumber ?? null,
-        })),
-      });
-      // Every row created in this transaction shares an identical Postgres `now()`,
-      // so `createdAt` cannot disambiguate order — re-derive it structurally from
-      // `rows`, which was built in the submitted players' order.
-      const entries = await tx.rosterEntry.findMany({
-        where: { teamId: team.id },
-        include: { player: true },
-      });
-      const byPlayerId = new Map(entries.map((e) => [e.playerId, e]));
-      const roster = rows.map((r) => byPlayerId.get(r.playerId)!);
+      const roster = await this.createPlayers(tx, userId, orgId, team.id, input.players);
       return { team, roster };
     });
-    return {
-      team: toTeam(result.team),
-      roster: result.roster.map((e) => ({ ...toRosterEntry(e), player: toPlayer(e.player) })),
-    };
+    return { team: toTeam(result.team), roster: result.roster };
+  }
+
+  /**
+   * Creates players and their places on a team, and returns those places in the order given.
+   *
+   * Player ids are generated here and rows are batch-inserted so the transaction does a
+   * constant number of round trips however many players there are (up to `MAX_SQUAD`) —
+   * sequential per-row round trips were blowing past Prisma's default interactive-transaction
+   * timeout against the hosted DB's latency.
+   */
+  private async createPlayers(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    orgId: string,
+    teamId: string,
+    players: CreateTeamPlayerInput[],
+  ) {
+    if (players.length === 0) return [];
+    const rows = players.map((p) => ({ playerId: randomUUID(), input: p }));
+    await tx.player.createMany({
+      data: rows.map((r) => ({
+        id: r.playerId,
+        name: r.input.name,
+        photo: r.input.photo ?? null,
+        dateOfBirth: null,
+        organizationId: orgId,
+        createdById: userId,
+      })),
+    });
+    await tx.rosterEntry.createMany({
+      data: rows.map((r) => ({
+        teamId,
+        playerId: r.playerId,
+        jerseyNumber: r.input.jerseyNumber ?? null,
+      })),
+    });
+    // Every row created in this transaction shares an identical Postgres `now()`,
+    // so `createdAt` cannot disambiguate order — re-derive it structurally from
+    // `rows`, which was built in the submitted players' order.
+    const entries = await tx.rosterEntry.findMany({
+      where: { teamId, playerId: { in: rows.map((r) => r.playerId) } },
+      include: { player: true },
+    });
+    const byPlayerId = new Map(entries.map((e) => [e.playerId, e]));
+    return rows.map((r) => {
+      const entry = byPlayerId.get(r.playerId)!;
+      return { ...toRosterEntry(entry), player: toPlayer(entry.player) };
+    });
   }
 
   /** Adds a team-born player: creates the player and its roster entry atomically. */
@@ -144,6 +155,15 @@ export class TeamsService {
       });
     });
     return { ...toRosterEntry(entry), player: toPlayer(entry.player) };
+  }
+
+  /** `addPlayer` for a whole list: all of them are added, or none. */
+  async addPlayers(userId: string, teamId: string, input: CreateTeamPlayersInput) {
+    const orgId = await this.orgOf(teamId);
+    await this.members.assertMember(userId, orgId, 'SCORER');
+    return this.prisma.$transaction((tx) =>
+      this.createPlayers(tx, userId, orgId, teamId, input.players),
+    );
   }
 
   async update(userId: string, id: string, input: UpdateTeamInput) {

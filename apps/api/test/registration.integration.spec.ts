@@ -109,6 +109,37 @@ describe('Composite team registration (integration)', () => {
     expect(orphan).toBeNull();
   });
 
+  it('adds a whole list of players to a team that already has some, or none of them', async () => {
+    const { team } = await teams.register(ownerId, ownerOrg, {
+      name: 'Bulk Add FC',
+      colors: { primary: '#123456' },
+      players: [{ name: 'Already Here' }],
+    });
+    teamIds.push(team.id);
+
+    const added = await teams.addPlayers(ownerId, team.id, {
+      players: [{ name: 'New Nine', jerseyNumber: '9' }, { name: 'New Nobody' }],
+    });
+    // Only the new ones, in the order they were given.
+    expect(added.map((r) => [r.player.name, r.jerseyNumber])).toEqual([
+      ['New Nine', '9'],
+      ['New Nobody', null],
+    ]);
+    expect(await prisma.rosterEntry.count({ where: { teamId: team.id } })).toBe(3);
+    const row = await prisma.player.findUniqueOrThrow({ where: { id: added[0]!.playerId } });
+    expect(row.organizationId).toBe(ownerOrg);
+
+    // Someone from another club can't, and nothing is left behind.
+    const name = `Intruder ${Date.now()}`;
+    await expect(teams.addPlayers(intruderId, team.id, { players: [{ name }] })).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      teams.addPlayers(ownerId, '00000000-0000-0000-0000-000000000000', { players: [{ name }] }),
+    ).rejects.toThrow(NotFoundException);
+    expect(await prisma.player.count({ where: { name } })).toBe(0);
+  });
+
   it('rejects registering a team into an org the caller does not belong to', async () => {
     await expect(
       teams.register(intruderId, ownerOrg, {

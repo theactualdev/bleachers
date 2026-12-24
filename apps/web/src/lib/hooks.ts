@@ -6,6 +6,7 @@ import type {
   CreateCompetitionInput,
   CreateMatchInput,
   CreateTeamPlayerInput,
+  CreateTeamPlayersInput,
   Match,
   MatchEvent,
   MatchLineup,
@@ -232,6 +233,22 @@ export function useCreateTeamPlayer(teamId: string) {
       qc.invalidateQueries({ queryKey: ['roster', orgId, teamId] });
       qc.invalidateQueries({ queryKey: ['players', orgId] });
     },
+  });
+}
+
+/** `useCreateTeamPlayer` for a pasted list of them. */
+export function useCreateTeamPlayers(teamId: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    mutationFn: (input: CreateTeamPlayersInput) =>
+      apiPost<RosterEntryWithPlayer[]>(`/api/teams/${teamId}/players/bulk`, input),
+    // After a failure too: if only the answer was lost, they're on the team.
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['roster', orgId, teamId] }),
+        qc.invalidateQueries({ queryKey: ['players', orgId] }),
+      ]),
   });
 }
 

@@ -6,6 +6,7 @@ import { Pencil } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
 import { useCompetition, useCompetitionMatches, useStandings, useTopScorers } from '@/lib/hooks';
+import { formatLabel, sportLabel } from '@/lib/competition-format';
 import { MatchCard } from '@/components/match-card';
 import { StandingsTable } from '@/components/standings-table';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,12 +16,6 @@ import { Button } from '@/components/ui/button';
 import { EditCompetitionSheet } from '@/components/edit-sheets';
 import { ShareButton } from '@/components/share-button';
 import { useCanEdit } from '@/lib/org-store';
-
-/** `ROUND_ROBIN` → `Round robin`. Enum values are never shown raw. */
-function sentence(value: string): string {
-  const words = value.toLowerCase().replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 function CompetitionDetail({ id }: { id: string }) {
   const { data: competition, isLoading, isError, error, refetch } = useCompetition(id);
@@ -75,7 +70,7 @@ function CompetitionDetail({ id }: { id: string }) {
               {competition.name}
             </h1>
             <p className="text-ink-3 text-sm">
-              {sentence(competition.format)} · {sentence(competition.sport)}
+              {formatLabel(competition.format)} · {sportLabel(competition.sport)}
             </p>
           </div>
           {/* Anyone can send it on: the link opens the public table, no account needed. */}
@@ -122,7 +117,7 @@ function CompetitionDetail({ id }: { id: string }) {
           <Card>
             <CardContent className="pt-5">
               <p className="text-ink-3 text-sm">
-                Tables aren&apos;t generated for {sentence(competition.format).toLowerCase()}{' '}
+                Tables aren&apos;t generated for {formatLabel(competition.format).toLowerCase()}{' '}
                 competitions yet — the matches below are all of it for now.
               </p>
             </CardContent>

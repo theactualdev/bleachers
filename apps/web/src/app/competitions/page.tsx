@@ -5,16 +5,11 @@ import { Plus, Trophy } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
 import { PageHeader } from '@/components/page-header';
 import { useCompetitions } from '@/lib/hooks';
+import { formatLabel, sportLabel } from '@/lib/competition-format';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
-
-/** `ROUND_ROBIN` → `Round robin`. Enum values are never shown raw. */
-function sentence(value: string): string {
-  const words = value.toLowerCase().replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 function CompetitionsScreen() {
   const { data: competitions, isLoading, isError, error, refetch } = useCompetitions();
@@ -43,7 +38,7 @@ function CompetitionsScreen() {
         ) : competitions && competitions.length === 0 ? (
           <EmptyState
             title="No competitions yet"
-            hint="Group matches into a league or a collection — a round robin keeps its own table."
+            hint="Group matches into a league or a collection — a league keeps its own table."
             action={
               <Link href="/competitions/new">
                 <Button>
@@ -68,7 +63,7 @@ function CompetitionsScreen() {
                   <span className="min-w-0">
                     <span className="text-ink-1 block truncate font-semibold">{c.name}</span>
                     <span className="text-ink-3 block truncate text-xs">
-                      {sentence(c.format)} · {sentence(c.sport)}
+                      {formatLabel(c.format)} · {sportLabel(c.sport)}
                     </span>
                   </span>
                 </Card>

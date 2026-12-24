@@ -2,12 +2,14 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from
 import {
   AddRosterEntrySchema,
   CreateTeamPlayerSchema,
+  CreateTeamPlayersSchema,
   CreateTeamSchema,
   RegisterTeamSchema,
   UpdateTeamSchema,
   type AddRosterEntryInput,
   type CreateTeamInput,
   type CreateTeamPlayerInput,
+  type CreateTeamPlayersInput,
   type RegisterTeamInput,
   type UpdateTeamInput,
 } from '@bleachers/types';
@@ -58,6 +60,15 @@ export class TeamsController {
     @Body(new ZodValidationPipe(CreateTeamPlayerSchema)) body: CreateTeamPlayerInput,
   ) {
     return this.teams.addPlayer(user.id, id, body);
+  }
+
+  @Post(':id/players/bulk')
+  addPlayers(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(CreateTeamPlayersSchema)) body: CreateTeamPlayersInput,
+  ) {
+    return this.teams.addPlayers(user.id, id, body);
   }
 
   @Patch(':id')

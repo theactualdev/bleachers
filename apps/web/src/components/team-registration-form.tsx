@@ -1,17 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronRight, Plus, X } from 'lucide-react';
-import type { RegisterTeamInput, Team } from '@bleachers/types';
+import { MAX_SQUAD, type RegisterTeamInput, type Team } from '@bleachers/types';
 import { useRegisterTeam } from '@/lib/hooks';
 import { ApiError } from '@/lib/api';
+import type { SquadPlayer } from '@/lib/squad-list';
+import { PasteSquad } from '@/components/paste-squad-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { ImagePicker } from '@/components/ui/image-picker';
 import { Spinner } from '@/components/ui/misc';
-import { cn } from '@/lib/utils';
+import { cn, uuid } from '@/lib/utils';
 
 /** Shared swatch palette — also used by the (legacy) inline team form. */
 export const COLORS = ['#1E90FF', '#E23B3B', '#22C55E', '#F59E0B', '#8B5CF6', '#111827'];
@@ -47,12 +49,10 @@ export function ColourSwatches({
   );
 }
 
-const MAX_PLAYERS = 40;
+type PlayerRow = { id: string; name: string; jerseyNumber: string; photo: string | null };
 
-type PlayerRow = { name: string; jerseyNumber: string; photo: string | null };
-
-function emptyRow(): PlayerRow {
-  return { name: '', jerseyNumber: '', photo: null };
+function newRow({ name, jerseyNumber = '' }: SquadPlayer = { name: '' }): PlayerRow {
+  return { id: uuid(), name, jerseyNumber, photo: null };
 }
 
 function errorMessage(e: unknown, fallback: string) {
@@ -82,6 +82,13 @@ export function TeamRegistrationForm({
   const [color, setColor] = useState(COLORS[0]!);
   const [logo, setLogo] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
+  // The row "Add player" or Enter just made, which takes the cursor as it appears.
+  const [typingIn, setTypingIn] = useState('');
+  const nameFields = useRef(new Map<string, HTMLInputElement>());
+
+  const named = players.filter((p) => p.name.trim().length > 0);
+  // Locked until the next page opens, not only until the team is made.
+  const creating = register.isPending || register.isSuccess;
 
   const canContinue = name.trim().length > 0;
 
@@ -89,7 +96,20 @@ export function TeamRegistrationForm({
     setPlayers((rows) => rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   }
   function addPlayer() {
-    setPlayers((rows) => (rows.length >= MAX_PLAYERS ? rows : [...rows, emptyRow()]));
+    if (players.length >= MAX_SQUAD) return;
+    const row = newRow();
+    setPlayers((rows) => [...rows, row]);
+    setTypingIn(row.id);
+  }
+  /** Enter: on to the next player, adding one after the last unless that's still blank. */
+  function goToNext(i: number) {
+    const next = players[i + 1];
+    if (next) nameFields.current.get(next.id)?.focus();
+    else if (players[i]?.name.trim()) addPlayer();
+  }
+  function addPasted(pasted: SquadPlayer[]) {
+    // Rows left blank make way rather than sitting in the middle of the squad.
+    setPlayers((rows) => [...rows.filter((r) => r.name.trim()), ...pasted.map(newRow)]);
   }
   function removePlayer(i: number) {
     setPlayers((rows) => rows.filter((_, idx) => idx !== i));
@@ -100,13 +120,11 @@ export function TeamRegistrationForm({
       name: name.trim(),
       colors: { primary: color },
       logo: logo ?? undefined,
-      players: players
-        .filter((p) => p.name.trim().length > 0)
-        .map((p) => ({
-          name: p.name.trim(),
-          jerseyNumber: p.jerseyNumber.trim() || undefined,
-          photo: p.photo ?? undefined,
-        })),
+      players: named.map((p) => ({
+        name: p.name.trim(),
+        jerseyNumber: p.jerseyNumber.trim() || undefined,
+        photo: p.photo ?? undefined,
+      })),
     };
     const { team } = await register.mutateAsync(input);
     onDone(team);
@@ -143,12 +161,26 @@ export function TeamRegistrationForm({
             You can add players later — team-level events still work.
           </p>
 
+          <PasteSquad taken={named} room={MAX_SQUAD - named.length} onAdd={addPasted} />
+
           {players.length > 0 && (
             <div className="space-y-2">
+              {named.length > 0 && (
+                <p className="text-eyebrow text-ink-3">
+                  {named.length} {named.length === 1 ? 'player' : 'players'}
+                </p>
+              )}
               {players.map((row, i) => (
                 <PlayerRowCard
-                  key={i}
+                  key={row.id}
                   row={row}
+                  position={i + 1}
+                  autoFocus={row.id === typingIn}
+                  nameRef={(el) => {
+                    if (el) nameFields.current.set(row.id, el);
+                    else nameFields.current.delete(row.id);
+                  }}
+                  onEnter={() => goToNext(i)}
                   onChange={(patch) => updatePlayer(i, patch)}
                   onRemove={() => removePlayer(i)}
                 />
@@ -161,7 +193,7 @@ export function TeamRegistrationForm({
             variant="glass"
             className="w-full"
             onClick={addPlayer}
-            disabled={players.length >= MAX_PLAYERS}
+            disabled={players.length >= MAX_SQUAD}
           >
             <Plus className="h-4 w-4" /> Add player
           </Button>
@@ -176,8 +208,8 @@ export function TeamRegistrationForm({
             <Button variant="outline" className="flex-1" onClick={() => setStep('identity')}>
               Back
             </Button>
-            <Button className="flex-1" disabled={register.isPending} onClick={() => void submit()}>
-              {register.isPending ? <Spinner /> : 'Create team'}
+            <Button className="flex-1" disabled={creating} onClick={() => void submit()}>
+              {creating ? <Spinner /> : 'Create team'}
             </Button>
           </div>
         </motion.div>
@@ -188,26 +220,49 @@ export function TeamRegistrationForm({
 
 function PlayerRowCard({
   row,
+  position,
+  autoFocus,
+  nameRef,
+  onEnter,
   onChange,
   onRemove,
 }: {
   row: PlayerRow;
+  position: number;
+  autoFocus: boolean;
+  nameRef: React.Ref<HTMLInputElement>;
+  onEnter: () => void;
   onChange: (patch: Partial<PlayerRow>) => void;
   onRemove: () => void;
 }) {
+  function onKeyDown(e: React.KeyboardEvent) {
+    // While an accent or a character is still being composed, Enter only finishes that.
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    onEnter();
+  }
+
   return (
     <Card className="flex items-center gap-3 p-3">
       <ImagePicker value={row.photo} onChange={(url) => onChange({ photo: url })} shape="circle" />
       <div className="flex min-w-0 flex-1 gap-2">
         <Input
+          ref={nameRef}
+          autoFocus={autoFocus}
+          aria-label={`Player ${position} name`}
           placeholder="Player name…"
           value={row.name}
+          enterKeyHint="next"
+          onKeyDown={onKeyDown}
           onChange={(e) => onChange({ name: e.target.value })}
           className="flex-1"
         />
         <Input
+          aria-label={`Player ${position} number`}
           placeholder="#"
           value={row.jerseyNumber}
+          enterKeyHint="next"
+          onKeyDown={onKeyDown}
           onChange={(e) =>
             onChange({ jerseyNumber: e.target.value.replace(/\D/g, '').slice(0, 3) })
           }
@@ -218,7 +273,7 @@ function PlayerRowCard({
       <button
         type="button"
         onClick={onRemove}
-        aria-label="Remove player"
+        aria-label={`Remove ${row.name.trim() || `player ${position}`}`}
         className="text-ink-3 hover:text-negative ease-spring shrink-0 transition-colors duration-200 active:scale-90"
       >
         <X className="h-4 w-4" />

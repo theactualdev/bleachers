@@ -1,6 +1,23 @@
 import type { Config } from 'tailwindcss';
 
 /**
+ * A colour token that can be tinted (`bg-brand/10`). Tailwind can't work out the tint of a plain
+ * `var()`, and leaves the class out without a word. Only tints use `color-mix`: iPhones before
+ * iOS 16.2 don't have it, and miss a tint rather than the colour itself.
+ */
+function token(name: string): string {
+  const colour = ({ opacityValue }: { opacityValue?: string | number }) => {
+    const opacity = Number(opacityValue);
+    // Not a number: no tint was asked for. Zero: the far end of a gradient.
+    if (Number.isNaN(opacity)) return `var(${name})`;
+    if (opacity === 0) return 'rgb(255 255 255 / 0)';
+    return `color-mix(in srgb, var(${name}) ${Math.round(opacity * 100)}%, transparent)`;
+  };
+  // Tailwind takes a function here, though its types only say string.
+  return colour as unknown as string;
+}
+
+/**
  * Bleachers "Liquid Glass" design system.
  *
  * Every value here is a token. Screens consume tokens only — no one-off colors,
@@ -14,7 +31,7 @@ const config: Config = {
     extend: {
       colors: {
         // --- New Liquid Glass tokens (used by the rebuilt UI) ---
-        canvas: 'var(--bg-base)',
+        canvas: token('--bg-base'),
         glass: {
           DEFAULT: 'var(--glass-fill)',
           strong: 'var(--glass-fill-strong)',
@@ -22,18 +39,18 @@ const config: Config = {
         },
         hairline: 'var(--glass-border)',
         ink: {
-          1: 'var(--text-1)',
-          2: 'var(--text-2)',
-          3: 'var(--text-3)',
+          1: token('--text-1'),
+          2: token('--text-2'),
+          3: token('--text-3'),
         },
         brand: {
-          DEFAULT: 'var(--accent)',
-          2: 'var(--accent-2)',
-          ink: 'var(--accent-ink)',
+          DEFAULT: token('--accent'),
+          2: token('--accent-2'),
+          ink: token('--accent-ink'),
         },
-        live: 'var(--live)',
-        negative: 'var(--negative)',
-        warning: 'var(--warning)',
+        live: token('--live'),
+        negative: token('--negative'),
+        warning: token('--warning'),
 
         // --- Legacy semantic tokens (kept so not-yet-rebuilt screens still render
         //     on the new dark palette during the incremental rollout) ---
