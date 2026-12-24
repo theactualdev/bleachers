@@ -1,4 +1,4 @@
-import type { MatchStatus } from '@bleachers/types';
+import type { MatchStatus, TimelineEntry } from '@bleachers/types';
 
 /** What a shared match link says about the match: who, the score, and where it stands. */
 export interface MatchSummary {
@@ -66,4 +66,31 @@ export function matchPreviewDescription(m: MatchSummary): string {
     case 'ABANDONED':
       return 'This match was abandoned. Its timeline and line-ups are on Bleachers.';
   }
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * What deleting a match takes with it: "3 goals and 1 card go with it, from player stats and any
+ * league table too." Goals and cards are what people remember of a match; the rest is counted
+ * together. Undefined is events that haven't loaded, which must not read as none.
+ */
+export function deletionLoss(
+  timeline: Pick<TimelineEntry, 'isScoring' | 'type'>[] | undefined,
+): string {
+  if (!timeline) return 'Anything recorded in it goes too, from player stats and any league table.';
+  if (timeline.length === 0) return 'Nothing has been recorded in it.';
+
+  const goals = timeline.filter((e) => e.isScoring).length;
+  const cards = timeline.filter((e) => e.type.endsWith('_card')).length;
+  const rest = timeline.length - goals - cards;
+  const parts = [
+    ...(goals ? [count(goals, 'goal')] : []),
+    ...(cards ? [count(cards, 'card')] : []),
+    ...(rest ? [count(rest, goals || cards ? 'other event' : 'event')] : []),
+  ];
+  const what =
+    parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
+  const verb = timeline.length === 1 ? 'goes' : 'go';
+  return `${what} ${verb} with it, from player stats and any league table too.`;
 }

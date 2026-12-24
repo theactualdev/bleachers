@@ -7,3 +7,8 @@ import type { OrgRole } from '@bleachers/types';
 export function canEditAs(role: OrgRole | null): boolean {
   return role === 'OWNER' || role === 'SCORER';
 }
+
+/** Only an owner deletes a match: it takes everything recorded in it, and can't be undone. */
+export function canDeleteMatchAs(role: OrgRole | null): boolean {
+  return role === 'OWNER';
+}

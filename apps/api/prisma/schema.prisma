@@ -1,5 +1,6 @@
 // Bleachers — event-sourced domain + Better Auth tables share one Postgres database.
-// Events are append-only: the only permitted mutation is a correction (voided = true).
+// Events are append-only: the only permitted mutation is a correction (voided = true). They go
+// only when an owner deletes the whole match.
 // No derived statistic is ever stored here — stats are folded from the Event stream.
 
 generator client {
@@ -214,7 +215,8 @@ model MatchLineup {
   @@map("match_lineup")
 }
 
-/// The immutable event. Append-only; corrections set `voided`. Nothing is ever deleted.
+/// The immutable event. Append-only; corrections set `voided`. Never deleted on its own, only
+/// along with its match.
 model Event {
   id              String    @id @db.Uuid // client-generated UUID = idempotency key
   matchId         String    @db.Uuid

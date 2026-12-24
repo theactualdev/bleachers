@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   ClockActionRequest,
   CreateMatchInput,
@@ -91,9 +92,14 @@ export class MatchesService {
    * Single-call, transactional match creation — the backbone of the "<30 second" flow.
    * Validates the sport is supported, teams exist, belong to the active org, and match the
    * sport, then persists the match and both lineups atomically.
+   *
+   * Idempotent on the id the phone picked: asked again after its answer was lost, it gives back
+   * the match it already made.
    */
   async create(userId: string, orgId: string, input: CreateMatchInput) {
     await this.members.assertMember(userId, orgId, 'SCORER');
+    const already = await this.alreadyCreated(userId, orgId, input.id);
+    if (already) return already;
 
     if (!hasSportConfig(input.sport)) {
       throw new BadRequestException(`Sport "${input.sport}" is not supported yet`);
@@ -127,9 +133,10 @@ export class MatchesService {
 
     const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : new Date();
 
-    const match = await this.prisma.$transaction(async (tx) => {
+    const save = this.prisma.$transaction(async (tx) => {
       const created = await tx.match.create({
         data: {
+          id: input.id,
           sport: input.sport,
           homeTeamId: input.homeTeamId,
           awayTeamId: input.awayTeamId,
@@ -168,7 +175,39 @@ export class MatchesService {
       return created;
     });
 
-    return this.get(userId, match.id);
+    try {
+      return await this.get(userId, (await save).id);
+    } catch (error) {
+      // The same request twice at once: the other one got there first.
+      const taken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+      const theirs = taken ? await this.alreadyCreated(userId, orgId, input.id) : null;
+      if (theirs) return theirs;
+      throw error;
+    }
+  }
+
+  /** The match this id already belongs to, if any. Never another club's. */
+  private async alreadyCreated(userId: string, orgId: string, id: string | undefined) {
+    if (!id) return null;
+    const match = await this.prisma.match.findUnique({
+      where: { id },
+      select: { organizationId: true },
+    });
+    if (!match) return null;
+    if (match.organizationId !== orgId) throw new BadRequestException('That match id is taken');
+    return this.get(userId, id);
+  }
+
+  /**
+   * Removes a match for good, with its lineups and events, for one started by mistake. Owners
+   * only: it can't be undone, and it's the one exception to events never being deleted
+   * (docs/adr/0001-event-sourcing.md). Every stat is worked out from the events that are left,
+   * so careers and league tables put themselves right.
+   */
+  async delete(userId: string, id: string): Promise<void> {
+    await this.members.assertMember(userId, await this.orgOf(id), 'OWNER');
+    const { count } = await this.prisma.match.deleteMany({ where: { id } });
+    if (count === 0) throw new NotFoundException('Match not found');
   }
 
   async update(userId: string, id: string, input: UpdateMatchInput) {

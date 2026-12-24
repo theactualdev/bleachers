@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { CalendarClock, ChevronRight, Play, Plus, X } from 'lucide-react';
@@ -21,7 +21,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton, Spinner } from '@/components/ui/misc';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { Select } from '@/components/ui/select';
-import { cn } from '@/lib/utils';
+import { cn, uuid } from '@/lib/utils';
 
 /** Only football has a scoring engine so far, so every match made here is football. */
 const SPORT: Sport = 'FOOTBALL';
@@ -35,7 +35,7 @@ function CreateMatchFlow() {
   const create = useCreateMatch();
 
   const [step, setStep] = useState(0);
-  // "Start match now" can appear right where "Next" was, and a match can't be deleted.
+  // "Start match now" can appear right where "Next" was, and only an owner can delete a match.
   const settled = useSettled(step);
   const [homeTeamId, setHome] = useState('');
   const [awayTeamId, setAway] = useState('');
@@ -83,8 +83,14 @@ function CreateMatchFlow() {
       getSportConfig(SPORT).periods.periodLengthMs,
     ) / MINUTE_MS;
 
+  // Locked until the next page opens, not only until the match is made: on a slow phone there's
+  // time in between to press again.
+  const starting = create.isPending || create.isSuccess;
+  // What was last asked for, and the id it went with.
+  const request = useRef({ body: '', id: '' });
+
   async function start(startNow: boolean) {
-    const match = await create.mutateAsync({
+    const input = {
       sport: SPORT,
       homeTeamId,
       awayTeamId,
@@ -97,7 +103,12 @@ function CreateMatchFlow() {
       startNow,
       homeLineup,
       awayLineup,
-    });
+    };
+    // Pressed again unchanged, after the signal dropped, it's the same request: the server gives
+    // back the match it already made. Anything changed since makes it a new one.
+    const body = JSON.stringify(input);
+    if (request.current.body !== body) request.current = { body, id: uuid() };
+    const match = await create.mutateAsync({ id: request.current.id, ...input });
     router.replace(startNow ? `/matches/${match.id}/live` : `/`);
   }
 
@@ -226,8 +237,8 @@ function CreateMatchFlow() {
               </p>
             )}
             <div className="grid grid-cols-1 gap-2 pt-2">
-              <Button size="lg" disabled={create.isPending} onClick={() => start(true)}>
-                {create.isPending ? <Spinner /> : <Play className="h-5 w-5" />} Start match now
+              <Button size="lg" disabled={starting} onClick={() => start(true)}>
+                {starting ? <Spinner /> : <Play className="h-5 w-5" />} Start match now
               </Button>
             </div>
             <section aria-labelledby="save-for-later" className="glass space-y-3 rounded-xl p-4">
@@ -249,13 +260,18 @@ function CreateMatchFlow() {
                 size="lg"
                 variant="outline"
                 className="w-full"
-                disabled={create.isPending || !kickoff}
+                disabled={starting || !kickoff}
                 onClick={() => start(false)}
               >
                 <CalendarClock className="h-5 w-5" /> Save for later
               </Button>
             </section>
-            <Button variant="ghost" className="w-full" onClick={() => setStep(1)}>
+            <Button
+              variant="ghost"
+              className="w-full"
+              disabled={starting}
+              onClick={() => setStep(1)}
+            >
               Back
             </Button>
           </motion.div>

@@ -14,7 +14,7 @@ Model the domain as an **append-only event stream**. The `Event` table is the on
 for match activity. Events are **immutable**:
 
 - No `UPDATE` except a correction, which sets `voided = true` (+ `voidedBy`, `voidedAt`).
-- No `DELETE`, ever.
+- No `DELETE` of an event. The one exception is deleting a whole match (see the amendment below).
 - A correction may append a **replacement** event carrying `replacesEventId`.
 
 **All statistics are derived** by folding the (non-voided) event stream through
@@ -30,3 +30,14 @@ for match activity. Events are **immutable**:
   cache computed snapshots in memory / HTTP layer, keyed by the match's latest event version.
 - ⚠️ Config/rule changes must be handled carefully so historical matches still reduce correctly.
   Mitigation: sport configs are versioned and events store the `sport` they were recorded under.
+
+## Amendment (2026-12-24): deleting a match
+
+A club owner can delete a match started by mistake. That removes the match row and, by cascade, its
+lineups and every one of its events, for good. A correction within a match still voids; nothing
+else deletes events.
+
+- Allowed because a match that never happened has no history worth keeping, and left in place it
+  sits in career stats, league tables and the club's public page.
+- Owners only, and confirmed first with what goes with it, because it can't be undone.
+- Nothing needs recalculating: statistics are derived from the events that remain.

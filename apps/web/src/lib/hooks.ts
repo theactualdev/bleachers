@@ -26,11 +26,11 @@ import type {
   UpdateTeamInput,
 } from '@bleachers/types';
 import type { SportConfig } from '@bleachers/sport-engine';
-import { apiDelete, apiGet, apiPatch, apiPost, API_URL, ApiError } from './api';
+import { apiDelete, apiGet, apiPatch, apiPost, API_URL, ApiError, isMatchGone } from './api';
 import { supabase } from './supabase';
 import { useActiveOrgId, useOrgStore } from './org-store';
 
-type MatchWithTeams = Match & { homeTeam: Team; awayTeam: Team };
+export type MatchWithTeams = Match & { homeTeam: Team; awayTeam: Team };
 type MatchDetail = MatchWithTeams & { lineups: MatchLineup[] };
 
 // ── Current user / org bootstrap ────────────────────────────────────────────
@@ -359,7 +359,8 @@ export const useMatch = (id: string, opts?: { refetchMs?: number }) => {
     queryKey: ['match', orgId, id],
     queryFn: () => apiGet<MatchDetail>(`/api/matches/${id}`),
     enabled: !!id && !!orgId,
-    refetchInterval: opts?.refetchMs ?? false,
+    // Deleted is final, so stop asking.
+    refetchInterval: (q) => (isMatchGone(q.state.error) ? false : (opts?.refetchMs ?? false)),
   });
 };
 
@@ -413,6 +414,44 @@ export function useUpdateMatch(id: string) {
       );
       qc.invalidateQueries({ queryKey: ['match', orgId, id] });
       qc.invalidateQueries({ queryKey: ['matches', orgId] });
+    },
+  });
+}
+
+/**
+ * Deletes a match for good, with everything recorded in it. Every page that counted it is
+ * refreshed: lists, tables, scorers, and the season figures of its teams and players.
+ */
+export function useDeleteMatch(id: string) {
+  const qc = useQueryClient();
+  const orgId = useActiveOrgId();
+  return useMutation({
+    // Fails at once with no signal. Left paused, it would go through by itself on reconnecting,
+    // long after the owner had thought better of it.
+    networkMode: 'always',
+    mutationFn: async () => {
+      try {
+        await apiDelete<void>(`/api/matches/${id}`);
+      } catch (error) {
+        // Already gone: another owner got there first, or this one's first answer was lost.
+        if (!isMatchGone(error)) throw error;
+      }
+    },
+    onSuccess: () => {
+      // Off the lists at once, so the home page never offers a card for it.
+      qc.setQueriesData<MatchWithTeams[]>({ queryKey: ['matches', orgId] }, (old) =>
+        old?.filter((m) => m.id !== id),
+      );
+      for (const key of [
+        'matches',
+        'standings',
+        'top-scorers',
+        'team-stats',
+        'player-career',
+        'player-matches',
+      ]) {
+        qc.invalidateQueries({ queryKey: [key, orgId] });
+      }
     },
   });
 }

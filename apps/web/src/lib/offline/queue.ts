@@ -1,7 +1,7 @@
 'use client';
 
 import type { BatchUploadResult, RecordEventInput } from '@bleachers/types';
-import { apiPost } from '../api';
+import { apiPost, isMatchGone } from '../api';
 import type { QueuedClockAction } from '../match-clock';
 import { getDb, type QueuedEvent, type QueuedVoid } from './db';
 import { clockOutcome, type VoidOutcome, voidOutcome } from './void-outcome';
@@ -170,8 +170,12 @@ async function flushEvents(): Promise<number> {
         const existing = await db.get('eventQueue', r.id);
         if (existing) await db.put('eventQueue', { ...existing, attempts: existing.attempts + 1 });
       }
-    } catch {
+    } catch (error) {
       // Network/transient failure: leave the batch queued and retry on the next flush.
+      if (!isMatchGone(error)) continue;
+      // An owner deleted the match, so there's nothing left to record these against.
+      await dequeueEvents(events.map((e) => e.id));
+      reconciled += events.length;
     }
   }
   return reconciled;

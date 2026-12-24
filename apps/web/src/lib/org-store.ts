@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { MembershipInfo } from '@bleachers/types';
-import { canEditAs } from './roles';
+import { canDeleteMatchAs, canEditAs } from './roles';
 
 interface OrgState {
   activeOrgId: string | null;
@@ -41,3 +41,6 @@ export const useActiveRole = () =>
 
 /** Whether the caller may change records in the active org (see `canEditAs`). */
 export const useCanEdit = () => canEditAs(useActiveRole());
+
+/** Whether the caller may delete a match in the active org (see `canDeleteMatchAs`). */
+export const useCanDeleteMatch = () => canDeleteMatchAs(useActiveRole());

@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   ClockActionSchema,
   CreateMatchSchema,
@@ -48,6 +59,12 @@ export class MatchesController {
     @Body(new ZodValidationPipe(UpdateMatchSchema)) body: UpdateMatchInput,
   ) {
     return this.matches.update(user.id, id, body);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  delete(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.matches.delete(user.id, id);
   }
 
   @Post(':id/clock')

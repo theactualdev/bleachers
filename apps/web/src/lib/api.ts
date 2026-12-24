@@ -16,6 +16,15 @@ export class ApiError extends Error {
 }
 
 /**
+ * Whether the API said it has no such match: an owner deleted it. It has to be the API's own
+ * words. A 404 alone isn't proof: a host whose app is down answers one for every address, and
+ * that's no reason to throw away what a scorer recorded.
+ */
+export function isMatchGone(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.message === 'Match not found';
+}
+
+/**
  * Thin fetch wrapper. Attaches the Supabase access token as a Bearer header and JSON.
  * Throws ApiError on non-2xx so TanStack Query can surface errors uniformly.
  */

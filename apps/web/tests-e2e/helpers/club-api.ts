@@ -47,13 +47,13 @@ export async function clubApi(stateFile = EDITOR_STATE) {
 
 export async function send<T>(
   api: { ctx: APIRequestContext; orgId: string },
-  method: 'get' | 'post' | 'patch',
+  method: 'get' | 'post' | 'patch' | 'delete',
   url: string,
   data?: unknown,
 ): Promise<T> {
   const res = await api.ctx[method](url, { data, headers: { 'X-Organization-Id': api.orgId } });
   expect(res.ok(), `${method.toUpperCase()} ${url} → ${res.status()}`).toBe(true);
-  return (await res.json()) as T;
+  return (res.status() === 204 ? undefined : await res.json()) as T;
 }
 
 export async function registerTeam(

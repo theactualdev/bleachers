@@ -11,6 +11,7 @@ import type {
 } from '@bleachers/types';
 import { getSportConfig, reduceMatch } from '@bleachers/sport-engine';
 import type { Sport } from '@bleachers/types';
+import { isMatchGone } from './api';
 import {
   dequeueEvents,
   dequeueVoid,
@@ -46,7 +47,7 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
   const qc = useQueryClient();
   const orgId = useActiveOrgId();
   const { pending, setPending } = useConnectivity();
-  const { data: serverEvents } = useMatchEvents(matchId);
+  const { data: serverEvents, error: eventsError } = useMatchEvents(matchId);
   const [overlay, setOverlay] = useState<Record<string, MatchEvent>>({});
   // Removals of synced events the server hasn't settled yet: queued (no signal) or in flight.
   const [localVoids, setLocalVoids] = useState<ReadonlySet<string>>(() => new Set());
@@ -202,7 +203,13 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     if (last) await voidEvent(last);
   }, [events, voidEvent]);
 
-  return { events, stats, record, undoLast, voidEvent, syncNow };
+  // Refetched after every tap, so it's often the first to hear that an owner deleted the match.
+  const gone = isMatchGone(eventsError);
+
+  // Until the server's events are in, an empty timeline doesn't mean nothing was recorded.
+  const loaded = serverEvents !== undefined;
+
+  return { events, stats, record, undoLast, voidEvent, syncNow, gone, loaded };
 }
 
 function toOptimistic(input: RecordEventInput, matchId: string): MatchEvent {

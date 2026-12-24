@@ -198,3 +198,71 @@ test('the match page says when names or the score could not load, and Retry fetc
   await page.getByRole('button', { name: 'Retry the score' }).click();
   await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible();
 });
+
+test('an owner deletes a match started by mistake, from the live screen', async ({ page }) => {
+  const tag = Date.now().toString(36).slice(-5);
+  const { api, matchId } = await liveMatch(`Mistake Home ${tag}`, `Mistake Away ${tag}`);
+  await page.goto('/');
+  const card = page.locator(`a[href="/matches/${matchId}/live"]`);
+  await card.click({ timeout: 60_000 });
+
+  await page.getByRole('button', { name: 'Abandon match' }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Delete it instead' }).click();
+  const ask = page.getByRole('dialog', { name: 'Delete this match?' });
+  await expect(ask).toContainText(`Mistake Home ${tag} v Mistake Away ${tag}`);
+  await expect(ask).toContainText('Nothing has been recorded in it.');
+  // A stray Enter must not delete anything.
+  await expect(ask.getByRole('button', { name: 'Keep it' })).toBeFocused();
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+
+  await expect(page).toHaveURL(/localhost:3000\/$/, { timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Bleachers' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  const left = await send<{ id: string }[]>(api, 'get', '/api/matches');
+  expect(left.map((m) => m.id)).not.toContain(matchId);
+});
+
+test('a scorer whose match is deleted is told, and nothing is left waiting to upload', async ({
+  page,
+  context,
+}) => {
+  const { api, matchId } = await liveMatch('Gone Home', 'Gone Away');
+  await page.goto(`/matches/${matchId}/live`);
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible({ timeout: 30_000 });
+
+  // A goal scored with no signal, while an owner deletes the match elsewhere.
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Team event' }).first().click();
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByText('Offline — 1 change queued')).toBeVisible();
+  await send(api, 'delete', `/api/matches/${matchId}`);
+
+  await context.setOffline(false);
+  await expect(page.getByText('This match was deleted')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/change(s)? queued|queued change/)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to your matches' }).click();
+  await expect(page).toHaveURL(/localhost:3000\/$/, { timeout: 60_000 });
+});
+
+test('a scorer can edit and abandon a match, but isn’t offered deleting it', async ({ page }) => {
+  const { matchId } = await liveMatch('Scorer Home', 'Scorer Away');
+  // The same club, with this user as one of its scorers. The API's own refusal is tested there.
+  await page.route(/\/api\/me$/, async (route) => {
+    const response = await route.fetch();
+    const me = (await response.json()) as { memberships: object[] };
+    const memberships = me.memberships.map((m) => ({ ...m, role: 'SCORER' }));
+    await route.fulfill({ response, json: { ...me, memberships } });
+  });
+
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: 'Abandon match' }).click({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Abandon the match' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete it instead' })).toHaveCount(0);
+
+  await page.goto(`/matches/${matchId}`);
+  await page.getByRole('button', { name: 'Edit details' }).click({ timeout: 60_000 });
+  const sheet = page.getByRole('dialog', { name: 'Match details' });
+  await expect(sheet.getByRole('button', { name: 'Save' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Delete match' })).toHaveCount(0);
+});

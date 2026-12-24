@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { matchHeadline, matchPreviewDescription, matchShareText } from './match-summary';
+import {
+  deletionLoss,
+  matchHeadline,
+  matchPreviewDescription,
+  matchShareText,
+} from './match-summary';
 
 const base = { homeName: 'Harbour FC', awayName: 'Union Athletic', homeScore: 1, awayScore: 1 };
 
@@ -74,6 +79,37 @@ describe('at half time', () => {
     );
     expect(matchPreviewDescription(ht)).toBe(
       'Half time. Goals, timeline and line-ups so far, on Bleachers.',
+    );
+  });
+});
+
+describe('deletionLoss', () => {
+  const goal = { isScoring: true, type: 'goal' };
+  const card = { isScoring: false, type: 'yellow_card' };
+  const other = { isScoring: false, type: 'corner' };
+
+  it('says what goes with the match', () => {
+    expect(deletionLoss([goal, goal, goal, card])).toBe(
+      '3 goals and 1 card go with it, from player stats and any league table too.',
+    );
+    expect(deletionLoss([goal, { ...card, type: 'red_card' }, card, other])).toBe(
+      '1 goal, 2 cards and 1 other event go with it, from player stats and any league table too.',
+    );
+    expect(deletionLoss([goal])).toBe(
+      '1 goal goes with it, from player stats and any league table too.',
+    );
+    expect(deletionLoss([other, other])).toBe(
+      '2 events go with it, from player stats and any league table too.',
+    );
+  });
+
+  it('says so when nothing does', () => {
+    expect(deletionLoss([])).toBe('Nothing has been recorded in it.');
+  });
+
+  it('doesn’t claim to know when the events haven’t loaded', () => {
+    expect(deletionLoss(undefined)).toBe(
+      'Anything recorded in it goes too, from player stats and any league table.',
     );
   });
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { applyClockAction } from '@bleachers/sport-engine';
 import type { ClockActionRequest } from '@bleachers/types';
+import { isMatchGone } from './api';
 import { useMatch } from './hooks';
 import { timingOf, withQueuedClock, type QueuedClockAction } from './match-clock';
 import { enqueueClock, flushQueue, queuedClockForMatch, queueSize } from './offline/queue';
@@ -92,5 +93,8 @@ export function useLiveMatch(id: string, opts?: { refetchMs?: number }) {
     [id, refreshQueued, setPending],
   );
 
-  return { ...query, data, act };
+  // True even while an older copy is still held: a deleted match must not look live.
+  const gone = isMatchGone(query.error);
+
+  return { ...query, data, act, gone };
 }

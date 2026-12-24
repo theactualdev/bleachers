@@ -6,8 +6,10 @@ import { Download, ExternalLink, Pencil, Play } from 'lucide-react';
 import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
 import type { Sport, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
+import { DeleteMatchSheet } from '@/components/delete-match-sheet';
 import { EditMatchSheet } from '@/components/edit-sheets';
 import { KickoffTime } from '@/components/kickoff-time';
+import { MatchDeleted } from '@/components/match-deleted';
 import { PageHeader } from '@/components/page-header';
 import {
   useCompetition,
@@ -30,7 +32,7 @@ import { API_URL, ApiError } from '@/lib/api';
 import { useLiveMatch } from '@/lib/live-match';
 import { isHalfTime, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
-import { useCanEdit } from '@/lib/org-store';
+import { useCanDeleteMatch, useCanEdit } from '@/lib/org-store';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { formatClock } from '@/lib/utils';
 
@@ -45,6 +47,7 @@ function MatchDetail({ id }: { id: string }) {
     isError,
     error,
     refetch,
+    gone,
   } = useLiveMatch(id, {
     refetchMs: 10_000,
   });
@@ -59,7 +62,20 @@ function MatchDetail({ id }: { id: string }) {
   const { data: competition } = useCompetition(match?.competitionId ?? '');
   const now = useNow(match?.status === 'LIVE');
   const canEdit = useCanEdit();
+  const canDelete = useCanDeleteMatch();
   const [editingDetails, setEditingDetails] = useState(false);
+  const [askingDelete, setAskingDelete] = useState(false);
+
+  if (gone) {
+    return (
+      <>
+        <PageHeader title="Match" />
+        <div className="px-4 py-2">
+          <MatchDeleted />
+        </div>
+      </>
+    );
+  }
 
   if (isError && !match) {
     return (
@@ -306,6 +322,22 @@ function MatchDetail({ id }: { id: string }) {
           match={match}
           open={editingDetails}
           onClose={() => setEditingDetails(false)}
+          onDelete={
+            canDelete
+              ? () => {
+                  setEditingDetails(false);
+                  setAskingDelete(true);
+                }
+              : undefined
+          }
+        />
+      )}
+      {canDelete && (
+        <DeleteMatchSheet
+          match={match}
+          timeline={stats?.timeline}
+          open={askingDelete}
+          onClose={() => setAskingDelete(false)}
         />
       )}
     </>

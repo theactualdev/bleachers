@@ -66,6 +66,11 @@ export type LineupSelection = z.infer<typeof LineupSelectionSchema>;
  */
 export const CreateMatchSchema = z
   .object({
+    /**
+     * Picked by the phone, like an event's id, so asking again after a lost answer gives back the
+     * match already made instead of a second one. Left out, the server picks it.
+     */
+    id: IdSchema.optional(),
     sport: SportSchema,
     homeTeamId: IdSchema,
     awayTeamId: IdSchema,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { canChangePeriodLength } from '@bleachers/sport-engine';
 import type { Competition, Match, Player, RosterEntryWithPlayer, Team } from '@bleachers/types';
 import { ApiError } from '@/lib/api';
@@ -320,14 +321,26 @@ export function EditMatchSheet({
   match,
   open,
   onClose,
+  onDelete,
 }: {
   match: Match;
   open: boolean;
   onClose: () => void;
+  /** Asks about deleting the match. Left out for anyone who can't. */
+  onDelete?: () => void;
 }) {
   return (
     <Sheet open={open} onClose={onClose} title="Match details">
       <EditMatchForm match={match} onDone={onClose} />
+      {onDelete && (
+        <Button
+          variant="ghost"
+          className="text-negative hover:text-negative mt-3 w-full"
+          onClick={onDelete}
+        >
+          <Trash2 className="h-4 w-4" /> Delete match
+        </Button>
+      )}
     </Sheet>
   );
 }

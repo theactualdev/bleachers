@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { type RosterRow, clubApi, registerTeam, send } from './helpers/club-api';
-import { liveMatch } from './helpers/matches';
+import { goalAt, liveMatch } from './helpers/matches';
 
 /**
  * Editing what a club has already set up: a team's name and colour, a squad's shirt numbers and
@@ -311,4 +311,108 @@ test('once the first half is over, a match’s half length is shown but no longe
   const sheet = page.getByRole('dialog', { name: 'Match details' });
   await expect(sheet.getByText('30 minutes a half')).toBeVisible();
   await expect(sheet.getByRole('radiogroup')).toHaveCount(0);
+});
+
+test('an owner deletes a match from its details, once told what goes with it', async ({ page }) => {
+  const { api, matchId } = await liveMatch('Delete Home', 'Delete Away');
+  const goals = [goalAt(matchId, 'HOME', 3), goalAt(matchId, 'AWAY', 9)];
+  await send(api, 'post', '/api/sync/events', { matchId, events: goals });
+
+  await page.goto(`/matches/${matchId}`);
+  await expect(page.getByRole('status', { name: 'Score 1–1' })).toBeVisible({ timeout: 60_000 });
+  const ask = page.getByRole('dialog', { name: 'Delete this match?' });
+  const openAsk = async () => {
+    await page.getByRole('button', { name: 'Edit details' }).click();
+    await page
+      .getByRole('dialog', { name: 'Match details' })
+      .getByRole('button', { name: 'Delete match' })
+      .click();
+  };
+
+  await openAsk();
+  await expect(ask).toContainText('2 goals go with it');
+  await expect(ask).toContainText('This can’t be undone.');
+  await ask.getByRole('button', { name: 'Keep it' }).click();
+  await expect(ask).toBeHidden();
+  await send(api, 'get', `/api/matches/${matchId}`);
+
+  await openAsk();
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page).toHaveURL(/localhost:3000\/$/, { timeout: 60_000 });
+
+  // The link a parent was sent says so, rather than showing a match that's gone.
+  await page.goto(`/m/${matchId}`);
+  await expect(page.getByText('This match could not be found.')).toBeVisible({ timeout: 60_000 });
+});
+
+/** The new-match form, filled in for two fresh teams and waiting on its last step. */
+async function readyToStart(page: Page, name: string) {
+  const tag = Date.now().toString(36).slice(-5);
+  const homeName = `${name} Home ${tag}`;
+  const awayName = `${name} Away ${tag}`;
+  const { api } = await registerTeam(homeName, []);
+  await registerTeam(awayName, []);
+  await page.goto('/matches/new');
+  const side = (label: string) =>
+    page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
+  await side('Home').getByRole('button', { name: homeName }).click({ timeout: 60_000 });
+  await side('Away').getByRole('button', { name: awayName }).click();
+  await page.getByRole('button', { name: 'Next: Lineups' }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const made = async () =>
+    (await send<MatchRow[]>(api, 'get', '/api/matches')).filter(
+      (m) => m.homeTeam.name === homeName,
+    );
+  return { startNow: page.getByRole('button', { name: 'Start match now' }), made };
+}
+
+test('pressing Start again after the answer was lost opens the same match', async ({ page }) => {
+  const { startNow, made } = await readyToStart(page, 'Lost');
+  let lost = false;
+  await page.route(/\/api\/matches$/, async (route) => {
+    if (lost || route.request().method() !== 'POST') return route.fallback();
+    lost = true;
+    await route.fetch(); // The server makes the match…
+    await route.abort(); // …and the signal drops before the phone hears about it.
+  });
+
+  await startNow.click();
+  await expect(page.getByText('Could not create this match — try again')).toBeVisible({
+    timeout: 30_000,
+  });
+  const [first] = await made();
+
+  await startNow.click();
+  await expect(page).toHaveURL(new RegExp(`/matches/${first!.id}/live$`), { timeout: 60_000 });
+  expect(await made()).toHaveLength(1);
+});
+
+test.describe('without the service worker, which would fetch the next page out of reach', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('Start and Save stay locked while the new match opens', async ({ page }) => {
+    const { startNow } = await readyToStart(page, 'Locked');
+    await page.getByLabel('Date').fill('2027-01-09');
+    await page.getByLabel('Kick-off time').fill('10:30');
+    // A slow phone: the match is made and its page asked for, but that takes a while to arrive.
+    let open = () => {};
+    const arrived = new Promise<void>((resolve) => (open = resolve));
+    let ask = () => {};
+    const asked = new Promise<void>((resolve) => (ask = resolve));
+    await page.route(/\/matches\/[^/]+\/live/, async (route) => {
+      ask();
+      await arrived;
+      await route.fallback();
+    });
+
+    await startNow.click();
+    await asked;
+    // Long enough for the buttons to have come back, had nothing kept them locked.
+    await page.waitForTimeout(500);
+    await expect(startNow).toBeDisabled({ timeout: 1 });
+    await expect(page.getByRole('button', { name: 'Save for later' })).toBeDisabled({ timeout: 1 });
+
+    open();
+    await expect(page).toHaveURL(/\/matches\/[^/]+\/live$/, { timeout: 60_000 });
+  });
 });

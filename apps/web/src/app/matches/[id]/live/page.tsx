@@ -18,7 +18,7 @@ import { usePlayers } from '@/lib/hooks';
 import { useLiveMatch, type ClockChange } from '@/lib/live-match';
 import { clockCaption, isHalfTime, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
-import { useActiveRole } from '@/lib/org-store';
+import { useActiveRole, useCanDeleteMatch } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
 import { isInPlay, useNow } from '@/lib/use-now';
 import { useLiveScoring } from '@/lib/scoring';
@@ -26,6 +26,8 @@ import { Scoreboard } from '@/components/scoring/scoreboard';
 import { EventPicker } from '@/components/scoring/event-picker';
 import { ChainDialog, type ChainPlayer } from '@/components/scoring/chain-dialog';
 import { RemoveEventSheet } from '@/components/scoring/remove-event-sheet';
+import { DeleteMatchSheet } from '@/components/delete-match-sheet';
+import { MatchDeleted } from '@/components/match-deleted';
 import { ShareButton } from '@/components/share-button';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -41,13 +43,14 @@ interface Selection {
 
 function LiveScoring({ id }: { id: string }) {
   const router = useRouter();
-  const { data: match, isLoading, isError, error, refetch, act } = useLiveMatch(id);
+  const { data: match, isLoading, isError, error, refetch, act, gone } = useLiveMatch(id);
   const { data: players, isError: playersFailed, refetch: refetchPlayers } = usePlayers();
   const sport = match?.sport ?? 'FOOTBALL';
   const tier = match?.statTier ?? 'BASIC';
   const config = useMemo(() => getSportConfig(sport), [sport]);
 
-  const { events, stats, record, undoLast, voidEvent } = useLiveScoring(id, sport, tier);
+  const scoring = useLiveScoring(id, sport, tier);
+  const { events, stats, record, undoLast, voidEvent } = scoring;
 
   /**
    * Recording is only legitimate mid-match — the same predicate the API enforces on interactive
@@ -79,6 +82,9 @@ function LiveScoring({ id }: { id: string }) {
   const [confirming, setConfirming] = useState<null | 'END_PERIOD' | 'END'>(null);
   // Abandoning asks in words, in its own panel: the icon sits right beside Full time.
   const [askingAbandon, setAskingAbandon] = useState(false);
+  // One started by mistake never happened, so an owner can delete it rather than abandon it.
+  const canDelete = useCanDeleteMatch();
+  const [askingDelete, setAskingDelete] = useState(false);
   // A clock change the match couldn't make. Nothing to do with signal: with none, changes queue.
   const [clockError, setClockError] = useState<string | null>(null);
   useEffect(() => {
@@ -107,6 +113,14 @@ function LiveScoring({ id }: { id: string }) {
         jersey: l.jerseyNumberOverride,
         photo: photoOf(l.playerId),
       }));
+
+  if (gone || scoring.gone) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center px-4">
+        <MatchDeleted />
+      </div>
+    );
+  }
 
   if (isError && !match) {
     return (
@@ -299,6 +313,22 @@ function LiveScoring({ id }: { id: string }) {
                 Abandon the match
               </Button>
             </div>
+            {canDelete && (
+              <div className="border-hairline flex items-center justify-between gap-3 border-t pt-3">
+                <p className="text-ink-3 text-sm">Started by mistake?</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-negative hover:text-negative shrink-0"
+                  onClick={() => {
+                    setAskingAbandon(false);
+                    setAskingDelete(true);
+                  }}
+                >
+                  Delete it instead
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
@@ -417,6 +447,15 @@ function LiveScoring({ id }: { id: string }) {
           setRemoving(null);
         }}
       />
+
+      {canDelete && (
+        <DeleteMatchSheet
+          match={match}
+          timeline={scoring.loaded ? stats.timeline : undefined}
+          open={askingDelete}
+          onClose={() => setAskingDelete(false)}
+        />
+      )}
 
       <EventPicker
         config={config}
