@@ -14,6 +14,7 @@ import { TeamRegistrationForm } from '@/components/team-registration-form';
 import { useCompetitions, useCreateMatch, useMatches, useRoster, useTeams } from '@/lib/hooks';
 import { kickoffFromInputs } from '@/lib/kickoff';
 import { suggestedHalfLengthMs } from '@/lib/match-clock';
+import { useSettled } from '@/lib/use-settled';
 import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -34,6 +35,8 @@ function CreateMatchFlow() {
   const create = useCreateMatch();
 
   const [step, setStep] = useState(0);
+  // "Start match now" can appear right where "Next" was, and a match can't be deleted.
+  const settled = useSettled(step);
   const [homeTeamId, setHome] = useState('');
   const [awayTeamId, setAway] = useState('');
   const [tier, setTier] = useState<'BASIC' | 'ADVANCED'>('BASIC');
@@ -101,7 +104,7 @@ function CreateMatchFlow() {
   return (
     <>
       <PageHeader title="New match" />
-      <div className="space-y-4 p-4">
+      <div className={cn('space-y-4 p-4', !settled && 'pointer-events-none')}>
         <Steps current={step} labels={['Teams', 'Lineups', 'Start']} />
 
         {step === 0 && (

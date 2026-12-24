@@ -33,3 +33,20 @@ test('the waitlist page is public and takes an email', async ({ page }) => {
   // Submitting is deliberately not exercised: it would write a real signup and
   // send a real email on every CI run.
 });
+
+test('when a code can’t be sent, the page says so in words', async ({ page }) => {
+  // What production answered while its email key was dead.
+  await page.route('**/auth/v1/otp*', (route) =>
+    route.fulfill({
+      status: 500,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { code: 500, error_code: 'unexpected_failure', msg: 'Error sending magic link email' },
+    }),
+  );
+  await page.goto('/login');
+  await page.getByPlaceholder('you@example.com').fill('coach@bleachers.test');
+  await page.getByRole('button', { name: /sign-in code/i }).click();
+
+  await expect(page.getByText(/couldn’t send your code/i)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('{}')).toBeHidden();
+});

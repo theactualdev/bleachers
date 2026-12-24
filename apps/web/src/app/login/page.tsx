@@ -13,6 +13,7 @@ import { Input, Label } from '@/components/ui/input';
 import { Logo } from '@/components/ui/logo';
 import { Spinner } from '@/components/ui/misc';
 import { API_URL } from '@/lib/api';
+import { readableAuthError } from '@/lib/auth-error';
 
 /**
  * Digits in the emailed sign-in code. Must match Supabase's OTP length
@@ -83,7 +84,10 @@ function LoginInner() {
       setError(
         /signups? not allowed|otp_disabled|not found/i.test(error.message ?? '')
           ? 'NOT_OPEN'
-          : (error.message ?? 'Could not send the code'),
+          : readableAuthError(
+              error,
+              'We couldn’t send your code. That’s a problem on our side, so try again in a few minutes.',
+            ),
       );
       return;
     }
@@ -121,7 +125,10 @@ function LoginInner() {
       setError(
         /expired|invalid/i.test(error.message)
           ? 'That code is wrong or has expired. Request a new one below.'
-          : (error.message ?? 'Could not verify that code'),
+          : readableAuthError(
+              error,
+              'We couldn’t check that code. That’s a problem on our side, so try again in a minute.',
+            ),
       );
       return;
     }

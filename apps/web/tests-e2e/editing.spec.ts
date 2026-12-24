@@ -207,6 +207,8 @@ test('a match saved for later keeps its day, kick-off and venue, and a scorer ca
   const later = page.getByRole('button', { name: 'Save for later' });
   // Saving for later needs to know when: no more fixtures dated the moment they were made.
   await expect(later).toBeDisabled();
+  // On a dark page the browser must draw its own calendar and clock icons light.
+  await expect(page.getByLabel('Date')).toHaveCSS('color-scheme', 'dark');
   await page.getByLabel('Date').fill('2027-01-09');
   await page.getByLabel('Kick-off time').fill('10:30');
   await later.click();
@@ -244,6 +246,56 @@ test('a match saved for later keeps its day, kick-off and venue, and a scorer ca
   await page.goto(`/o/${me.memberships.find((m) => m.orgId === api.orgId)!.slug}`);
   const fixture = page.locator(`a[href="/m/${saved.id}"]`);
   await expect(fixture.locator('time')).toHaveText('Sat 9 Jan11:15', { timeout: 60_000 });
+});
+
+test('a double tap on Next does not start the match', async ({ page }) => {
+  const tag = Date.now().toString(36).slice(-5);
+  const homeName = `Twice Home ${tag}`;
+  const awayName = `Twice Away ${tag}`;
+  await registerTeam(homeName, []);
+  await registerTeam(awayName, []);
+
+  let created = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/matches') created += 1;
+  });
+
+  await page.goto('/matches/new');
+  const side = (label: string) =>
+    page.getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
+  await side('Home').getByRole('button', { name: homeName }).click({ timeout: 60_000 });
+  await side('Away').getByRole('button', { name: awayName }).click();
+  await page.getByRole('button', { name: 'Next: Lineups' }).click();
+
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const startNow = page.getByRole('button', { name: 'Start match now' });
+  const centre = async (button: typeof next) => {
+    const box = (await button.boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+
+  // How the two line up depends on the squads and the screen, so learn where Start sits, go
+  // back, and put the second tap exactly there: the worst case.
+  await next.click();
+  await startNow.click({ trial: true });
+  const startAt = await centre(startNow);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await next.click({ trial: true });
+  const nextAt = await centre(next);
+
+  await page.mouse.click(...nextAt);
+  await page.mouse.click(...startAt);
+
+  // Long enough for a match to have been asked for, had the second tap counted.
+  await expect(startNow).toBeVisible();
+  await page.waitForTimeout(1_500);
+  expect(created).toBe(0);
+  await expect(page).toHaveURL(/\/matches\/new$/);
+
+  // Meant, it still starts.
+  await startNow.click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+\/live$/, { timeout: 60_000 });
+  expect(created).toBe(1);
 });
 
 test('once the first half is over, a match’s half length is shown but no longer offered', async ({

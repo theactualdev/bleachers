@@ -11,6 +11,10 @@
      floodlight-amber (default) · monochrome · electric-lime · pitch-green
    ========================================================================= */
 :root {
+  /* Every theme is dark: have the browser draw its own parts (the calendar and clock icons in date
+     and time fields, scrollbars) to match. */
+  color-scheme: dark;
+
   /* Glass surfaces (theme-independent) */
   --glass-fill: rgba(255, 255, 255, 0.055);
   --glass-fill-strong: rgba(255, 255, 255, 0.095);
