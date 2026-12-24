@@ -243,12 +243,15 @@ export function useCreateTeamPlayers(teamId: string) {
   return useMutation({
     mutationFn: (input: CreateTeamPlayersInput) =>
       apiPost<RosterEntryWithPlayer[]>(`/api/teams/${teamId}/players/bulk`, input),
-    // After a failure too: if only the answer was lost, they're on the team.
-    onSettled: () =>
-      Promise.all([
+    // After a failure too: if only the answer was lost, they're on the team. But a failure doesn't
+    // wait for this before it's shown, as on a poor signal it takes a while.
+    onSettled: (_added, error) => {
+      const refreshed = Promise.all([
         qc.invalidateQueries({ queryKey: ['roster', orgId, teamId] }),
         qc.invalidateQueries({ queryKey: ['players', orgId] }),
-      ]),
+      ]);
+      return error ? undefined : refreshed;
+    },
   });
 }
 

@@ -98,13 +98,24 @@ test('a pasted list that fails to save is kept, and can be sent again', async ({
     failed = true;
     await route.abort();
   });
+  // The team and player lists are fetched again after a failure. On a poor signal that's slow, and
+  // the bad news mustn't wait for it.
+  let told = () => {};
+  const untilTold = new Promise<void>((resolve) => (told = resolve));
+  await page.route(/\/api\/(teams\/[^/]+\/roster|players)$/, async (route) => {
+    if (failed) await untilTold;
+    await route.fallback();
+  });
 
   await page.goto(`/teams/${team.id}`);
   await page.getByRole('button', { name: 'Paste a list' }).click({ timeout: 60_000 });
   const sheet = page.getByRole('dialog', { name: 'Paste a squad list' });
   await sheet.getByLabel('Squad list').fill('Ade Bello\nChidi Okafor');
   await sheet.getByRole('button', { name: 'Add 2 players' }).click();
-  await expect(sheet.getByText('Could not add these players — try again')).toBeVisible();
+  await expect(sheet.getByText('Could not add these players — try again')).toBeVisible({
+    timeout: 20_000,
+  });
+  told();
 
   await sheet.getByRole('button', { name: 'Add 2 players' }).click();
   await expect(sheet).toBeHidden({ timeout: 30_000 });
@@ -124,9 +135,12 @@ test('a pasted list sent again after its answer was lost adds everyone once', as
   await page.getByRole('button', { name: 'Paste a list' }).click({ timeout: 60_000 });
   // Nor can the phone see for itself that they're there.
   let blocked = true;
-  await page.route(/\/api\/teams\/[^/]+\/roster$/, (route) =>
-    !signal && blocked ? route.abort() : route.fallback(),
-  );
+  let looks = 0;
+  await page.route(/\/api\/teams\/[^/]+\/roster$/, (route) => {
+    if (signal || !blocked) return route.fallback();
+    looks += 1;
+    return route.abort();
+  });
 
   const sheet = page.getByRole('dialog', { name: 'Paste a squad list' });
   await sheet.getByLabel('Squad list').fill('Ade Bello\nChidi Okafor');
@@ -135,6 +149,9 @@ test('a pasted list sent again after its answer was lost adds everyone once', as
   await expect(sheet.getByText('Could not add these players — try again')).toBeVisible({
     timeout: 30_000,
   });
+  // It looks twice before giving up. A look that got through now would show they're all there,
+  // which leaves nothing to send again.
+  await expect.poll(() => looks, { timeout: 30_000 }).toBe(2);
   blocked = false;
   await add.click();
 
