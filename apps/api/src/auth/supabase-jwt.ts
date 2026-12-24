@@ -1,4 +1,13 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { Logger } from '@nestjs/common';
+import {
+  createRemoteJWKSet,
+  errors,
+  jwksCache,
+  type JWKSCacheInput,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+  jwtVerify,
+} from 'jose';
 
 export interface VerifiedUser {
   id: string;
@@ -26,10 +35,68 @@ function mapPayload(payload: SupabaseClaims): VerifiedUser {
   };
 }
 
+/** The token couldn't be checked, because Supabase's keys couldn't be downloaded. It may be fine. */
+export class KeysUnavailableError extends Error {
+  constructor(reason: string, options?: ErrorOptions) {
+    super(`Couldn't download Supabase's signing keys: ${reason}`, options);
+    this.name = 'KeysUnavailableError';
+  }
+}
+
+const RENEW_AFTER_MS = 10 * 60_000;
+const RETRY_AFTER_MS = 30_000;
+/**
+ * The longest to trust keys that can't be renewed. Access tokens last an hour, and while Supabase
+ * is down nobody can get a new one, so trusting them for longer would only help a withdrawn key.
+ */
+const TRUST_FOR_MS = 60 * 60_000;
+
+/**
+ * Supabase's public signing keys, downloaded on first use. They're renewed in the background, so a
+ * slow or failed download doesn't hold up, or refuse, someone whose sign-in is fine.
+ */
+function supabaseKeys(url: URL): JWTVerifyGetKey {
+  const logger = new Logger('SupabaseKeys');
+  // jose stamps this with the time of each successful download.
+  const cache: JWKSCacheInput = {};
+  const keys = createRemoteJWKSet(url, { cacheMaxAge: TRUST_FOR_MS, [jwksCache]: cache });
+  let retryAt = 0;
+
+  function renewIfDue() {
+    // No keys yet, or too old to trust: the lookup below waits for a download of its own.
+    if (cache.uat === undefined || !keys.fresh) return;
+    const now = Date.now();
+    if (now < cache.uat + RENEW_AFTER_MS || now < retryAt) return;
+    retryAt = now + RETRY_AFTER_MS;
+    keys.reload().catch((error: Error) => {
+      logger.warn(`Couldn't renew the keys, still using the last ones: ${error.message}`);
+    });
+  }
+
+  return async (header, token) => {
+    renewIfDue();
+    try {
+      return await keys(header, token);
+    } catch (error) {
+      // These are about the token: it names a key or an algorithm that Supabase doesn't have.
+      if (
+        error instanceof errors.JWKSNoMatchingKey ||
+        error instanceof errors.JWKSMultipleMatchingKeys ||
+        error instanceof errors.JOSENotSupported
+      ) {
+        throw error;
+      }
+      const unavailable = new KeysUnavailableError((error as Error).message, { cause: error });
+      logger.warn(unavailable.message);
+      throw unavailable;
+    }
+  };
+}
+
 /**
  * Verifies Supabase access tokens locally against the project's JWKS (asymmetric
- * signing keys). The JWKS is fetched once and cached by `jose`. Tests inject a
- * local key set via `keyResolver`.
+ * signing keys). Throws `KeysUnavailableError` when the token couldn't be checked,
+ * and any other error when it's no good. Tests inject a local key set via `keyResolver`.
  */
 export function createSupabaseJwtVerifier(opts: {
   jwksUrl: string;
@@ -37,7 +104,7 @@ export function createSupabaseJwtVerifier(opts: {
   audience?: string;
   keyResolver?: JWTVerifyGetKey;
 }): JwtVerifier {
-  const jwks = opts.keyResolver ?? createRemoteJWKSet(new URL(opts.jwksUrl));
+  const jwks = opts.keyResolver ?? supabaseKeys(new URL(opts.jwksUrl));
   return {
     async verify(token: string): Promise<VerifiedUser> {
       const { payload } = await jwtVerify(token, jwks, {

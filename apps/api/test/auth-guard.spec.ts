@@ -1,9 +1,13 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { env } from '../src/config/env.js';
-import type { JwtVerifier } from '../src/auth/supabase-jwt.js';
+import { type JwtVerifier, KeysUnavailableError } from '../src/auth/supabase-jwt.js';
 
 /** Minimal ExecutionContext — the guard only touches the HTTP request. */
 function contextFor(headers: Record<string, string>) {
@@ -67,5 +71,25 @@ describe('AuthGuard pre-launch allowlist', () => {
     await expect(guardFor('owner@example.com').canActivate(ctx as never)).rejects.toThrow(
       UnauthorizedException,
     );
+  });
+});
+
+describe('AuthGuard when a sign-in can’t be accepted', () => {
+  const refusing = (error: Error) =>
+    new AuthGuard(new Reflector(), { verify: () => Promise.reject(error) });
+
+  it('says the sign-in is invalid when it is', async () => {
+    const { ctx } = contextFor(AUTHED);
+    await expect(
+      refusing(new Error('signature verification failed')).canActivate(ctx as never),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('says to try again, not that the sign-in is invalid, when it couldn’t be checked', async () => {
+    const { ctx, request } = contextFor(AUTHED);
+    const refusal = refusing(new KeysUnavailableError('timed out')).canActivate(ctx as never);
+    await expect(refusal).rejects.toThrow(ServiceUnavailableException);
+    await expect(refusal).rejects.toThrow(/try again/i);
+    expect(request.user).toBeUndefined();
   });
 });

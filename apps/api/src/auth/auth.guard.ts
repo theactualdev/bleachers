@@ -4,13 +4,14 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { env } from '../config/env.js';
 import { IS_PUBLIC_KEY } from './auth.decorators.js';
 import { JWT_VERIFIER } from './auth.tokens.js';
-import type { JwtVerifier } from './supabase-jwt.js';
+import { type JwtVerifier, KeysUnavailableError } from './supabase-jwt.js';
 
 /**
  * Global guard. Verifies the Supabase access token from the Authorization: Bearer
@@ -38,7 +39,12 @@ export class AuthGuard implements CanActivate {
     let user;
     try {
       user = await this.verifier.verify(token);
-    } catch {
+    } catch (error) {
+      if (error instanceof KeysUnavailableError) {
+        throw new ServiceUnavailableException(
+          'We couldn’t check your sign-in just now. Try again in a moment.',
+        );
+      }
       throw new UnauthorizedException('Invalid or expired token');
     }
 
