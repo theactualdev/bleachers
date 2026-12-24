@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { type Locator, expect, test } from '@playwright/test';
 import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
 import { goalAt, liveMatch } from './helpers/matches';
 
@@ -265,4 +265,299 @@ test('a scorer can edit and abandon a match, but isn’t offered deleting it', a
   const sheet = page.getByRole('dialog', { name: 'Match details' });
   await expect(sheet.getByRole('button', { name: 'Save' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Delete match' })).toHaveCount(0);
+});
+
+/** Whether anything inside sticks out past its sides, decoration aside. */
+const spills = (box: Locator) =>
+  box.evaluate((el) => {
+    const { left, right } = el.getBoundingClientRect();
+    return [...el.querySelectorAll('*:not([aria-hidden])')].some((child) => {
+      const c = child.getBoundingClientRect();
+      return c.width > 0 && (c.left < left - 0.5 || c.right > right + 0.5);
+    });
+  });
+
+/** Whether some of this text is hidden for want of room. */
+const cutShort = (text: Locator) =>
+  text.evaluate(
+    (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+  );
+
+test('the live screen fits a small phone, long team names and all', async ({ page }) => {
+  const { matchId } = await liveMatch('Union Athletic', 'Manchester Road Juniors');
+  await page.goto(`/matches/${matchId}/live`);
+  const score = page.getByRole('status', { name: 'Score 0–0' });
+  await expect(score).toBeVisible({ timeout: 60_000 });
+
+  for (const width of [375, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect(await spills(score.locator('xpath=..')), `scoreboard at ${width}`).toBe(false);
+    const bar = page.getByRole('button', { name: 'Undo' }).locator('xpath=../..');
+    expect(await spills(bar), `top bar at ${width}`).toBe(false);
+    // Its longest: waiting for the second tap.
+    await page.getByRole('button', { name: 'Full time' }).click();
+    await expect(page.getByRole('button', { name: 'Confirm FT' })).toBeVisible();
+    expect(await spills(bar), `top bar at ${width}, confirming full time`).toBe(false);
+    await expect(page.getByRole('button', { name: 'Full time' })).toBeVisible({ timeout: 10_000 });
+    for (const name of ['Union Athletic', 'Manchester Road Juniors']) {
+      expect(await cutShort(score.locator('xpath=..').getByText(name)), name).toBe(false);
+    }
+    // The score is the biggest thing on the screen, not body text.
+    const size = await score.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(size).toBeGreaterThan(40);
+  }
+
+  await page.goto(`/m/${matchId}`);
+  const board = page.locator('.text-score').locator('xpath=..');
+  await expect(board).toBeVisible({ timeout: 60_000 });
+  expect(await spills(board)).toBe(false);
+  expect(await cutShort(board.getByText('Manchester Road Juniors'))).toBe(false);
+});
+
+test('with no signal, a phone can still reach every control on the live screen', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  const { matchId } = await liveMatch('Dark Home', 'Dark Away', { homePlayers: ['Ade Bello'] });
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByText('Offline — 1 change queued')).toBeVisible();
+
+  // A trial click goes as far as checking that nothing else would take the tap.
+  for (const name of ['Pause match', 'Full time', 'Abandon match']) {
+    await page.getByRole('button', { name }).click({ trial: true, timeout: 5000 });
+  }
+  await page.getByRole('button', { name: 'Undo' }).click({ timeout: 5000 });
+  await expect(page.getByText("Removed Goal · Ade Bello · 1'")).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+});
+
+test('events that reached the server together still list newest first', async ({ page }) => {
+  const { api, matchId } = await liveMatch('Order Home', 'Order Away');
+  const events = [3, 9, 20].map((minute) => goalAt(matchId, 'HOME', minute));
+  await send(api, 'post', '/api/sync/events', { matchId, events });
+  await page.goto(`/matches/${matchId}/live`);
+  const rows = page.getByRole('button', { name: /^Remove Goal/ });
+  await expect(rows).toHaveCount(3, { timeout: 60_000 });
+  expect(await rows.allInnerTexts()).toEqual([
+    expect.stringMatching(/^20'/),
+    expect.stringMatching(/^9'/),
+    expect.stringMatching(/^3'/),
+  ]);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText("Removed Goal · 20'")).toBeVisible();
+});
+
+test('a goal and its assist are one line everywhere, and come off together', async ({ page }) => {
+  const { api, matchId } = await liveMatch('Pair Home', 'Pair Away', {
+    homePlayers: ['Ade Bello', 'Chidi Okafor'],
+  });
+  await page.goto(`/matches/${matchId}/live`);
+  const score = async () => {
+    await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Goal', exact: true }).click();
+    const who = page.getByRole('dialog', { name: 'Who assisted?' });
+    await who.getByRole('button', { name: /Chidi Okafor$/ }).click();
+    await expect(who).toBeHidden();
+  };
+  const rows = page.getByRole('button', { name: /^Remove / });
+  const both = page.getByRole('button', {
+    name: /^Remove Goal · Ade Bello \(assist Chidi Okafor\) · 1'$/,
+  });
+  // What the server still counts. An event removed before it was ever sent was never there at all.
+  const counting = async () =>
+    (await send<EventRow[]>(api, 'get', `/api/matches/${matchId}/events`)).map((e) => e.type);
+
+  await score();
+  await expect(both).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await expect(both).toContainText('Goal · Ade Bello (Chidi Okafor)');
+
+  // The wrong assister: only that comes off.
+  await both.click();
+  await page.getByRole('button', { name: 'Remove only the assist' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAccessibleName("Remove Goal · Ade Bello · 1'");
+
+  // The wrong goal: its assist goes too, rather than being left behind.
+  await score();
+  await expect(rows).toHaveCount(2);
+  await both.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByText(/queued/)).toHaveCount(0, { timeout: 30_000 });
+  await expect(async () => expect(await counting()).toEqual(['goal'])).toPass({ timeout: 30_000 });
+  await expect(rows).toHaveCount(1);
+
+  await score();
+  await expect(both).toBeVisible();
+  await expect(page.getByText(/queued/)).toHaveCount(0, { timeout: 30_000 });
+  for (const path of [`/matches/${matchId}`, `/m/${matchId}`]) {
+    await page.goto(path);
+    await expect(page.getByText('· Ade Bello (Chidi Okafor)')).toBeVisible({ timeout: 60_000 });
+    const timeline = page.getByRole('heading', { name: 'Timeline' }).locator('xpath=..');
+    await expect(timeline.getByText('Assist', { exact: true })).toHaveCount(0);
+  }
+});
+
+test('Undo says what it took back, one tap at a time', async ({ page }) => {
+  const { matchId } = await liveMatch('Undo Home', 'Undo Away', {
+    homePlayers: ['Ade Bello', 'Chidi Okafor'],
+  });
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Who assisted?' })
+    .getByRole('button', { name: /Chidi Okafor$/ })
+    .click();
+  await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible();
+
+  const undo = page.getByRole('button', { name: 'Undo' });
+  const said = page.getByRole('status').filter({ hasText: /Removed|Nothing/ });
+  await undo.click();
+  await expect(said).toHaveText("Removed Assist · Chidi Okafor · 1'");
+  await expect(page.getByRole('status', { name: 'Score 1–0' })).toBeVisible();
+  await undo.click();
+  await expect(said).toHaveText("Removed Goal · Ade Bello · 1'");
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+  await undo.click();
+  await expect(said).toHaveText('Nothing to undo');
+  // It clears itself, so it never sits over the timeline.
+  await expect(said).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('a team event leaves out what needs a player, and Escape closes the picker', async ({
+  page,
+}) => {
+  const { matchId } = await liveMatch('Picker Home', 'Picker Away', { homePlayers: ['Ade Bello'] });
+  await page.goto(`/matches/${matchId}/live`);
+
+  const player = page.getByRole('button', { name: /Ade Bello$/ });
+  await player.click({ timeout: 60_000 });
+  const forPlayer = page.getByRole('dialog', { name: 'Ade Bello' });
+  await expect(forPlayer.getByRole('button', { name: 'Assist' })).toBeVisible();
+  await expect(forPlayer.getByRole('button', { name: 'Substitution' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(forPlayer).toBeHidden();
+  await expect(player).toBeFocused();
+
+  await page.getByRole('button', { name: 'Team event' }).first().click();
+  const forTeam = page.getByRole('dialog', { name: 'Picker Home · team event' });
+  await expect(forTeam.getByRole('button', { name: 'Goal', exact: true })).toBeVisible();
+  await expect(forTeam.getByRole('button', { name: 'Yellow Card' })).toBeVisible();
+  await expect(forTeam.getByRole('button', { name: 'Assist' })).toHaveCount(0);
+  await expect(forTeam.getByRole('button', { name: 'Substitution' })).toHaveCount(0);
+});
+
+test('a saved match’s details can be reached from the home page', async ({ page }) => {
+  const tag = Date.now().toString(36).slice(-5);
+  const { api, team: home } = await registerTeam(`Reach Home ${tag}`, []);
+  const { team: away } = await registerTeam(`Reach Away ${tag}`, []);
+  await send(api, 'post', '/api/matches', {
+    sport: 'FOOTBALL',
+    homeTeamId: home.id,
+    awayTeamId: away.id,
+    scheduledAt: new Date('2027-01-09T10:30').toISOString(),
+    venue: 'The Rec',
+  });
+
+  await page.goto('/');
+  await page
+    .getByRole('link')
+    .filter({ hasText: `Reach Home ${tag}` })
+    .click({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Kick off' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Sat 9 Jan, 10:30')).toBeVisible();
+  await page.getByRole('link', { name: 'Match details' }).click();
+  await expect(page.getByRole('button', { name: 'Edit details' })).toBeVisible({ timeout: 60_000 });
+});
+
+test('undoing a goal while it is still being sent removes it for good', async ({ page }) => {
+  const { api, matchId } = await liveMatch('Race Home', 'Race Away', {
+    homePlayers: ['Ade Bello'],
+  });
+  // A slow signal: the server has the goal, but its answer takes a while to come back.
+  let sent = false;
+  await page.route('**/api/sync/events', async (route) => {
+    const response = await route.fetch();
+    sent = true;
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.fulfill({ response });
+  });
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+  const answered = page.waitForResponse('**/api/sync/events');
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect.poll(() => sent, { timeout: 20_000 }).toBe(true);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+
+  await answered;
+  await expect(async () =>
+    expect(await send<EventRow[]>(api, 'get', `/api/matches/${matchId}/events`)).toEqual([]),
+  ).toPass({ timeout: 20_000 });
+  await expect(page.getByText(/queued/)).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+});
+
+test('undoing a goal whose upload never got an answer removes it on the server', async ({
+  page,
+}) => {
+  const { api, matchId } = await liveMatch('Lost Home', 'Lost Away', {
+    homePlayers: ['Ade Bello'],
+  });
+  // The server takes the goal, but the signal drops before its answer arrives.
+  let lost = false;
+  await page.route('**/api/sync/events', async (route) => {
+    if (lost) return route.continue();
+    await route.fetch();
+    lost = true;
+    await route.abort();
+  });
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/sync/events'));
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await failed;
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+  await expect(async () =>
+    expect(await send<EventRow[]>(api, 'get', `/api/matches/${matchId}/events`)).toEqual([]),
+  ).toPass({ timeout: 25_000 });
+  await expect(page.getByText(/queued/)).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+});
+
+test('undoing a goal the server refused clears it from the phone', async ({ page }) => {
+  const { matchId } = await liveMatch('Refused Home', 'Refused Away', {
+    homePlayers: ['Ade Bello'],
+  });
+  // As it answers someone who stopped being a scorer while the match was on.
+  await page.route('**/api/sync/events', (route) =>
+    route.fulfill({
+      status: 403,
+      headers: {
+        'access-control-allow-origin': 'http://localhost:3000',
+        'access-control-allow-credentials': 'true',
+      },
+      json: { statusCode: 403, message: 'Requires at least SCORER role' },
+    }),
+  );
+  await page.goto(`/matches/${matchId}/live`);
+  await page.getByRole('button', { name: /Ade Bello$/ }).click({ timeout: 60_000 });
+  const refused = page.waitForResponse('**/api/sync/events');
+  await page.getByRole('button', { name: 'Goal', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await refused;
+  await expect(page.getByText('Syncing 1 queued change')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible();
+  await expect(page.getByText(/queued/)).toHaveCount(0, { timeout: 20_000 });
 });

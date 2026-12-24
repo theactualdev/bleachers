@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
+import { deriveElapsedMs, getSportConfig } from '@bleachers/sport-engine';
 import type { MatchStats, MatchStatus, Sport } from '@bleachers/types';
 
 import { KickoffTime } from '@/components/kickoff-time';
+import { MatchTimeline } from '@/components/match-timeline';
 import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { API_URL } from '@/lib/api-url';
@@ -107,7 +108,7 @@ export function PublicMatchView({ id }: { id: string }) {
         </span>
       </header>
 
-      <div className="glass rim relative overflow-hidden rounded-xl p-5">
+      <div className="glass rim relative overflow-hidden rounded-xl p-4 sm:p-5">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 bottom-0 h-28 opacity-40 blur-2xl"
@@ -115,12 +116,14 @@ export function PublicMatchView({ id }: { id: string }) {
             background: `radial-gradient(60% 100% at 12% 100%, ${homeTeam.colors.primary}, transparent 70%), radial-gradient(60% 100% at 88% 100%, ${awayTeam.colors.primary}, transparent 70%)`,
           }}
         />
-        <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <TeamMark team={homeTeam} className="h-7 w-7" />
-            <span className="text-ink-1 truncate font-semibold">{homeTeam.name}</span>
+        <div className="relative grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:items-center sm:gap-3">
+          <div className="flex min-w-0 flex-col items-center gap-1.5 sm:flex-row sm:gap-2">
+            <TeamMark team={homeTeam} className="h-7 w-7 shrink-0" />
+            <span className="text-ink-1 line-clamp-2 min-w-0 max-w-full break-words text-center text-sm font-semibold leading-tight sm:text-left sm:text-base">
+              {homeTeam.name}
+            </span>
           </div>
-          <div className="font-display tabnums text-ink-1 text-score flex items-center gap-2 leading-none">
+          <div className="font-display tabnums text-ink-1 text-score flex items-center gap-2 self-center leading-none">
             {match.status === 'SCHEDULED' ? (
               // Not played yet: no 0–0 it hasn't got.
               <span className="text-ink-3 text-3xl">v</span>
@@ -130,9 +133,11 @@ export function PublicMatchView({ id }: { id: string }) {
               </>
             )}
           </div>
-          <div className="flex flex-row-reverse items-center gap-2.5">
-            <TeamMark team={awayTeam} className="h-7 w-7" />
-            <span className="text-ink-1 truncate text-right font-semibold">{awayTeam.name}</span>
+          <div className="flex min-w-0 flex-col items-center gap-1.5 sm:flex-row-reverse sm:gap-2">
+            <TeamMark team={awayTeam} className="h-7 w-7 shrink-0" />
+            <span className="text-ink-1 line-clamp-2 min-w-0 max-w-full break-words text-center text-sm font-semibold leading-tight sm:text-right sm:text-base">
+              {awayTeam.name}
+            </span>
           </div>
         </div>
         {match.venue && (
@@ -163,33 +168,14 @@ export function PublicMatchView({ id }: { id: string }) {
       {stats.timeline.length > 0 && (
         <section className="glass rim mt-4 rounded-xl p-5">
           <h2 className="text-eyebrow text-ink-3 mb-3">Timeline</h2>
-          <div className="space-y-1.5">
-            {[...stats.timeline].reverse().map((t) => (
-              <div key={t.eventId} className="text-ink-1 flex items-center gap-2.5 text-sm">
-                <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">
-                  {minuteOf(match, t.clockMs, t.period)}
-                </span>
-                <span
-                  className="h-4 w-1 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor:
-                      t.side === 'HOME' ? homeTeam.colors.primary : awayTeam.colors.primary,
-                  }}
-                />
-                <span className="font-medium">
-                  {getEventType(config, t.type)?.label ?? t.label}
-                </span>
-                {t.playerId && (
-                  <span className="text-ink-3">· {playerNames[t.playerId] ?? 'Player'}</span>
-                )}
-                {t.isScoring && (
-                  <span className="font-display tabnums text-ink-1 ml-auto text-base">
-                    {t.scoreAfter[0]}–{t.scoreAfter[1]}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
+          <MatchTimeline
+            timeline={stats.timeline}
+            config={config}
+            nameOf={(pid) => playerNames[pid] ?? 'Player'}
+            minute={(t) => minuteOf(match, t.clockMs, t.period)}
+            homeColor={homeTeam.colors.primary}
+            awayColor={awayTeam.colors.primary}
+          />
         </section>
       )}
 

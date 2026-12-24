@@ -20,7 +20,8 @@ export function voidOutcome(error: unknown): VoidOutcome {
 }
 
 /**
- * How a queued clock change (pause, half time, full time) that the server didn't accept ended:
+ * How a queued clock change (pause, half time, full time), or a batch of events, that the server
+ * didn't accept ended:
  * `refused` is final (the match had already moved on, say another scorer paused it first), so it
  * leaves the queue and the next refetch shows the server's clock. `retry` keeps it queued. A 404
  * is only final in the API's own words (see `isMatchGone`).

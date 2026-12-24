@@ -43,6 +43,8 @@ export const EventTypeDefSchema = z.object({
   icon: z.string().optional(),
   /** Team-level events (timeout, corner) set this false. */
   requiresPlayer: z.boolean().default(true),
+  /** Means nothing without naming a player (an assist), so it isn't offered as a team event. */
+  playerOnly: z.boolean().optional(),
   /** Present when the event changes the score. */
   score: ScoreEffectSchema.optional(),
   /** Follow-up prompts to show after recording this event. */

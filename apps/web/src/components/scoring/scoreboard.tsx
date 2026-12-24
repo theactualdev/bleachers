@@ -39,7 +39,7 @@ export function Scoreboard({
   const homeColor = homeColors.primary;
   const awayColor = awayColors.primary;
   return (
-    <div className="glass rim relative overflow-hidden rounded-xl p-5">
+    <div className="glass rim relative overflow-hidden rounded-xl p-4 sm:p-5">
       {/* Team-coloured light bleeding up from behind the glass. */}
       <div
         aria-hidden
@@ -55,7 +55,7 @@ export function Scoreboard({
             {periodLabel} · {clockLabel}
           </span>
         </div>
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 sm:items-center sm:gap-3">
           <TeamBlock
             name={homeName}
             logo={homeLogo}
@@ -68,7 +68,7 @@ export function Scoreboard({
             role="status"
             aria-label={score ? `Score ${score[0]}–${score[1]}` : 'Score not loaded'}
             className={cn(
-              'font-display tabnums text-score flex items-center gap-2.5 leading-none',
+              'font-display tabnums text-score flex items-center gap-2.5 self-center leading-none',
               score ? 'text-ink-1' : 'text-ink-3',
             )}
           >
@@ -111,10 +111,13 @@ function TeamBlock({
   href?: string;
 }) {
   const block = (
-    <div className={`flex items-center gap-2.5 ${align === 'right' ? 'flex-row-reverse' : ''}`}>
+    // On a phone the badge goes above the name: beside the score there isn't room for both.
+    <div
+      className={`flex min-w-0 flex-col items-center gap-1.5 sm:gap-2 ${align === 'right' ? 'sm:flex-row-reverse' : 'sm:flex-row'}`}
+    >
       <Avatar src={logo} name={name} color={colors} size="sm" shape="square" />
       <span
-        className={`text-ink-1 truncate text-sm font-semibold ${align === 'right' ? 'text-right' : ''}`}
+        className={`text-ink-1 line-clamp-2 min-w-0 max-w-full break-words text-center text-sm font-semibold leading-tight ${align === 'right' ? 'sm:text-right' : 'sm:text-left'}`}
       >
         {name}
       </span>

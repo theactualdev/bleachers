@@ -3,16 +3,14 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import { useDialog } from '@/components/ui/use-dialog';
 
 /**
  * A bottom sheet for a short task on top of a page: confirm a removal, edit a name.
  *
  * Portalled to <body>, like ImagePicker's cropper and for the same reason: a `.glass` ancestor
  * (backdrop-filter) would otherwise become the containing block for its `fixed` positioning.
- * Escape and the backdrop close it; Escape only while it's the topmost dialog, so a dialog opened
- * from inside it (the photo cropper) closes on its own first. Focus starts on `initialFocus` (or
- * the sheet itself) and goes back to whatever had it, usually the button that opened the sheet,
- * when it closes.
+ * Escape and the backdrop close it (see `useDialog`, which also looks after focus).
  */
 export function Sheet({
   open,
@@ -32,30 +30,8 @@ export function Sheet({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
-  // Callers pass inline closures; reading the latest through a ref keeps the open effect from
-  // re-running (and re-grabbing focus) on every parent render, such as a ticking match clock.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  });
   useEffect(() => setMounted(true), []);
-
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (initialFocus?.current ?? panelRef.current)?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Dialogs portal to <body> in the order they open, so the last one is on top.
-      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-      if (dialogs[dialogs.length - 1] === panelRef.current) onCloseRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      previous?.focus();
-    };
-  }, [open, initialFocus]);
+  useDialog({ open, onClose, panelRef, initialFocus });
 
   if (!mounted) return null;
   return createPortal(

@@ -5,9 +5,16 @@ import { registerTeam, send } from './club-api';
 export async function liveMatch(
   home = 'Live Home',
   away = 'Live Away',
-  opts: { periodLengthMs?: number } = {},
+  { homePlayers = [], ...opts }: { periodLengthMs?: number; homePlayers?: string[] } = {},
 ) {
-  const { api, team: homeTeam } = await registerTeam(home, []);
+  const {
+    api,
+    team: homeTeam,
+    roster,
+  } = await registerTeam(
+    home,
+    homePlayers.map((name) => ({ name })),
+  );
   const { team: awayTeam } = await registerTeam(away, []);
   const match = await send<{ id: string }>(api, 'post', '/api/matches', {
     sport: 'FOOTBALL',
@@ -15,6 +22,7 @@ export async function liveMatch(
     awayTeamId: awayTeam.id,
     statTier: 'BASIC',
     startNow: true,
+    homeLineup: roster.map((r) => ({ playerId: r.playerId })),
     ...opts,
   });
   return { api, matchId: match.id };

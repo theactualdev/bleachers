@@ -4,13 +4,14 @@ import { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Flag, Pause, Play, RotateCcw, Timer, XCircle } from 'lucide-react';
-import type { ChainPrompt, SportConfig } from '@bleachers/sport-engine';
+import type { ChainPrompt, SportConfig, TimelineLine } from '@bleachers/sport-engine';
 import {
   canRecordInteractive,
   deriveElapsedMs,
   getChainedPrompts,
   getEventType,
   getSportConfig,
+  withFollowUps,
 } from '@bleachers/sport-engine';
 import type { MatchEvent, MatchSide, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
@@ -21,16 +22,18 @@ import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-su
 import { useActiveRole, useCanDeleteMatch } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
 import { isInPlay, useNow } from '@/lib/use-now';
-import { useLiveScoring } from '@/lib/scoring';
+import { newestFirst, useLiveScoring } from '@/lib/scoring';
 import { Scoreboard } from '@/components/scoring/scoreboard';
 import { EventPicker } from '@/components/scoring/event-picker';
 import { ChainDialog, type ChainPlayer } from '@/components/scoring/chain-dialog';
 import { RemoveEventSheet } from '@/components/scoring/remove-event-sheet';
 import { DeleteMatchSheet } from '@/components/delete-match-sheet';
+import { KickoffTime } from '@/components/kickoff-time';
 import { MatchDeleted } from '@/components/match-deleted';
+import { EventNames } from '@/components/match-timeline';
 import { ShareButton } from '@/components/share-button';
 import { Avatar } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/misc';
 import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 import { cn, formatClock } from '@/lib/utils';
@@ -95,7 +98,15 @@ function LiveScoring({ id }: { id: string }) {
 
   const [selection, setSelection] = useState<Selection | null>(null);
   // The timeline row the scorer tapped, waiting on "Remove this event?".
-  const [removing, setRemoving] = useState<MatchEvent | null>(null);
+  const [removing, setRemoving] = useState<TimelineLine<MatchEvent> | null>(null);
+  // What Undo just took back, said for a few seconds. New each time, so the same words twice in a
+  // row still restart the clock.
+  const [undone, setUndone] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!undone) return;
+    const t = setTimeout(() => setUndone(null), 4000);
+    return () => clearTimeout(t);
+  }, [undone]);
   const [chain, setChain] = useState<{
     prompt: ChainPrompt;
     parentSide: MatchSide;
@@ -151,6 +162,15 @@ function LiveScoring({ id }: { id: string }) {
     } catch (e) {
       setClockError(e instanceof Error ? e.message : 'That didn’t work. Try again.');
     }
+  }
+
+  function undo() {
+    const event = undoLast();
+    setUndone({
+      text: event
+        ? `Removed ${describeLine({ event, followUp: null }, config, nameOf, minute)}`
+        : 'Nothing to undo',
+    });
   }
 
   const homeColors = match.homeTeam.colors as TeamColors;
@@ -241,7 +261,7 @@ function LiveScoring({ id }: { id: string }) {
           >
             {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
-          <Button variant="ghost" size="sm" disabled={!canScore} onClick={() => undoLast()}>
+          <Button variant="ghost" size="sm" disabled={!canScore} onClick={undo}>
             <RotateCcw className="h-4 w-4" /> Undo
           </Button>
           <Button
@@ -265,18 +285,11 @@ function LiveScoring({ id }: { id: string }) {
           >
             <XCircle className={cn('h-4 w-4', askingAbandon && 'text-negative')} />
           </Button>
-          <ShareButton
-            path={`/m/${id}`}
-            title={matchHeadline(summary)}
-            text={matchShareText(summary)}
-            ariaLabel="Share match"
-            variant="ghost"
-            size="sm"
-          />
         </div>
       </div>
 
-      <div className="space-y-4 p-3">
+      {/* Room at the end for the last row to scroll clear of the notices down there. */}
+      <div className="space-y-4 p-3 pb-36">
         {askingAbandon && (
           <div
             role="alertdialog"
@@ -343,6 +356,30 @@ function LiveScoring({ id }: { id: string }) {
           clockLabel={formatClock(elapsedMs)}
           periodLabel={clockCaption(match, elapsedMs)}
         />
+
+        {/* When and where, and the way to change it: a saved match's card opens this screen. */}
+        <div className="-mt-2 flex items-center justify-between gap-2 pl-1">
+          <p className="text-ink-2 min-w-0 truncate text-sm">
+            <KickoffTime iso={match.scheduledAt} className="tabnums" />
+            {match.venue && <span className="text-ink-3"> · {match.venue}</span>}
+          </p>
+          <div className="flex shrink-0 items-center">
+            <ShareButton
+              path={`/m/${id}`}
+              title={matchHeadline(summary)}
+              text={matchShareText(summary)}
+              ariaLabel="Share match"
+              variant="ghost"
+              size="sm"
+            />
+            <Link
+              href={`/matches/${id}`}
+              className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+            >
+              Match details
+            </Link>
+          </div>
+        </div>
 
         {/* Scoring is closed unless the match is in play. Say why, and offer the way out. */}
         {(!canRecordInteractive(status) || viewing) && (
@@ -440,10 +477,17 @@ function LiveScoring({ id }: { id: string }) {
 
       <RemoveEventSheet
         open={!!removing}
-        description={removing ? describeEvent(removing, config, nameOf, minute) : ''}
+        description={removing ? describeLine(removing, config, nameOf, minute) : ''}
+        followUp={removing?.followUp ? followUpLabel(removing.followUp, config) : undefined}
         onClose={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing) void voidEvent(removing);
+          // Its assist too, which would otherwise be left counting for a goal that isn't there.
+          if (removing?.followUp) void voidEvent(removing.followUp);
+          if (removing) void voidEvent(removing.event);
+          setRemoving(null);
+        }}
+        onRemoveFollowUp={() => {
+          if (removing?.followUp) void voidEvent(removing.followUp);
           setRemoving(null);
         }}
       />
@@ -460,6 +504,7 @@ function LiveScoring({ id }: { id: string }) {
       <EventPicker
         config={config}
         tier={tier}
+        forTeam={selection?.playerId === null}
         open={!!selection}
         subtitle={selection?.label ?? ''}
         onPick={onPickEvent}
@@ -471,6 +516,18 @@ function LiveScoring({ id }: { id: string }) {
         onAnswer={onChainAnswer}
         onSkip={() => setChain(null)}
       />
+
+      {/* Always here, so a screen reader hears it change. Out of the way of taps. */}
+      <div
+        role="status"
+        className="pointer-events-none fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 flex justify-center px-4"
+      >
+        {undone && (
+          <p className="glass-strong rim text-ink-1 rounded-pill px-4 py-2.5 text-center text-sm font-medium">
+            {undone.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -532,16 +589,24 @@ function SideColumn({
 
 type MinuteOf = (e: Pick<MatchEvent, 'clockMs' | 'period'>) => string;
 
-/** "Goal · Ade Bello · 12'" — what the remove sheet names, so the scorer knows which row it is. */
-function describeEvent(
-  e: MatchEvent,
+/** What a follow-up is called mid-sentence: "assist". */
+const followUpLabel = (e: MatchEvent, config: SportConfig) =>
+  (getEventType(config, e.type)?.label ?? e.type).toLowerCase();
+
+/** "Goal · Ade Bello (assist Chidi Okafor) · 12'": one line in words, so there's no doubt which. */
+function describeLine(
+  { event, followUp }: TimelineLine<MatchEvent>,
   config: SportConfig,
   nameOf: (id: string) => string,
   minute: MinuteOf,
 ) {
-  const parts = [getEventType(config, e.type)?.label ?? e.type];
-  if (e.playerId) parts.push(nameOf(e.playerId));
-  parts.push(minute(e));
+  const parts = [getEventType(config, event.type)?.label ?? event.type];
+  if (event.playerId) parts.push(nameOf(event.playerId));
+  if (followUp) {
+    const by = followUp.playerId ? ` ${nameOf(followUp.playerId)}` : '';
+    parts.push(`${parts.pop()} (${followUpLabel(followUp, config)}${by})`);
+  }
+  parts.push(minute(event));
   return parts.join(' · ');
 }
 
@@ -563,15 +628,13 @@ function Timeline({
   homeColor: string;
   awayColor: string;
   /** Set while the match can be scored: rows become buttons that offer to remove the event. */
-  onSelect?: (event: MatchEvent) => void;
+  onSelect?: (line: TimelineLine<MatchEvent>) => void;
 }) {
   const labelOf = (type: string) => getEventType(config, type)?.label ?? type;
   // Newest first, and the newest 20 until asked: an early mistake in a long ADVANCED match has to
   // stay reachable, since any row can be removed.
   const [showAll, setShowAll] = useState(false);
-  const all = [...events]
-    .filter((e) => !e.voided)
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+  const all = withFollowUps(config, newestFirst(events));
   const rows = showAll ? all : all.slice(0, TIMELINE_ROWS);
 
   if (rows.length === 0) {
@@ -582,7 +645,8 @@ function Timeline({
   return (
     <div className="space-y-1.5">
       <p className="text-eyebrow text-ink-3 px-1">Timeline</p>
-      {rows.map((e) => {
+      {rows.map((line) => {
+        const { event: e, followUp } = line;
         const content = (
           <>
             <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">{minute(e)}</span>
@@ -590,8 +654,16 @@ function Timeline({
               className="h-5 w-1 shrink-0 rounded-full"
               style={{ backgroundColor: e.side === 'HOME' ? homeColor : awayColor }}
             />
-            <span className="font-medium">{labelOf(e.type)}</span>
-            {e.playerId && <span className="text-ink-3 truncate">· {nameOf(e.playerId)}</span>}
+            <EventNames
+              label={labelOf(e.type)}
+              player={e.playerId && nameOf(e.playerId)}
+              followUp={
+                followUp && {
+                  label: labelOf(followUp.type),
+                  player: followUp.playerId && nameOf(followUp.playerId),
+                }
+              }
+            />
           </>
         );
         const rowClass =
@@ -600,8 +672,8 @@ function Timeline({
           <button
             key={e.id}
             type="button"
-            onClick={() => onSelect(e)}
-            aria-label={`Remove ${describeEvent(e, config, nameOf, minute)}`}
+            onClick={() => onSelect(line)}
+            aria-label={`Remove ${describeLine(line, config, nameOf, minute)}`}
             className={cn(rowClass, 'ease-spring transition-all duration-200 active:scale-[0.99]')}
           >
             {content}

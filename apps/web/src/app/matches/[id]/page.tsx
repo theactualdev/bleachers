@@ -3,13 +3,14 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { Download, ExternalLink, Pencil, Play } from 'lucide-react';
-import { deriveElapsedMs, getEventType, getSportConfig } from '@bleachers/sport-engine';
+import { deriveElapsedMs, getSportConfig } from '@bleachers/sport-engine';
 import type { Sport, TeamColors } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
 import { DeleteMatchSheet } from '@/components/delete-match-sheet';
 import { EditMatchSheet } from '@/components/edit-sheets';
 import { KickoffTime } from '@/components/kickoff-time';
 import { MatchDeleted } from '@/components/match-deleted';
+import { MatchTimeline } from '@/components/match-timeline';
 import { PageHeader } from '@/components/page-header';
 import {
   useCompetition,
@@ -250,32 +251,15 @@ function MatchDetail({ id }: { id: string }) {
           <Card>
             <CardContent className="pt-5">
               <h2 className="text-eyebrow text-ink-3 mb-3">Timeline</h2>
-              <div className="space-y-1.5">
-                {[...stats.timeline].reverse().map((t) => (
-                  <div key={t.eventId} className="text-ink-1 flex items-center gap-2.5 text-sm">
-                    <span className="text-ink-3 tabnums w-10 shrink-0 text-xs">
-                      {minuteOf(match, t.clockMs, t.period)}
-                    </span>
-                    <span
-                      className="h-4 w-1 shrink-0 rounded-full"
-                      style={{ backgroundColor: t.side === 'HOME' ? homeColor : awayColor }}
-                    />
-                    <span className="font-medium">
-                      {getEventType(config, t.type)?.label ?? t.label}
-                    </span>
-                    {t.playerId && (
-                      <Link href={`/players/${t.playerId}`} className="text-ink-3 hover:text-ink-1">
-                        · {nameOf(t.playerId)}
-                      </Link>
-                    )}
-                    {t.isScoring && (
-                      <span className="font-display tabnums text-ink-1 ml-auto text-base">
-                        {t.scoreAfter[0]}–{t.scoreAfter[1]}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <MatchTimeline
+                timeline={stats.timeline}
+                config={config}
+                nameOf={nameOf}
+                minute={(t) => minuteOf(match, t.clockMs, t.period)}
+                homeColor={homeColor}
+                awayColor={awayColor}
+                linkPlayers
+              />
             </CardContent>
           </Card>
         )}

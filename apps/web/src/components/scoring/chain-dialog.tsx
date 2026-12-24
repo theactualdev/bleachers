@@ -1,9 +1,11 @@
 'use client';
 
+import { useId, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ChainPrompt } from '@bleachers/sport-engine';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { useDialog } from '@/components/ui/use-dialog';
 
 export interface ChainPlayer {
   playerId: string;
@@ -24,6 +26,10 @@ export function ChainDialog({
   onAnswer: (playerId: string) => void;
   onSkip: () => void;
 }) {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialog({ open: !!prompt, onClose: onSkip, panelRef });
+
   return (
     <AnimatePresence>
       {prompt && (
@@ -36,14 +42,21 @@ export function ChainDialog({
             onClick={onSkip}
           />
           <motion.div
-            className="glass-strong rim fixed inset-x-0 bottom-0 z-[70] mx-auto max-h-[72dvh] max-w-2xl overflow-y-auto rounded-t-3xl p-5 pb-[max(2rem,env(safe-area-inset-bottom))]"
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="glass-strong rim fixed inset-x-0 bottom-0 z-[70] mx-auto max-h-[72dvh] max-w-2xl overflow-y-auto rounded-t-3xl p-5 pb-[max(2rem,env(safe-area-inset-bottom))] focus:outline-none"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 32, stiffness: 320 }}
           >
             <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-white/20" />
-            <p className="text-ink-1 mb-4 text-center text-lg font-semibold">{prompt.title}</p>
+            <p id={titleId} className="text-ink-1 mb-4 text-center text-lg font-semibold">
+              {prompt.title}
+            </p>
             <div className="grid grid-cols-3 gap-2.5">
               {players.map((p) => (
                 <button

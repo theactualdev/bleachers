@@ -6,6 +6,7 @@ export { getSportConfig, hasSportConfig, listSupportedSports } from './config/re
 // Engine layer
 export { evaluateExpression } from './engine/expr.js';
 export { reduceMatch } from './engine/reduce.js';
+export { withFollowUps, type TimelineLine } from './engine/timeline.js';
 export {
   getScoringButtons,
   getButtonGroups,

@@ -27,19 +27,26 @@ export function getScoringButtons(config: SportConfig, tier: StatTier): ScoringB
   return buttons;
 }
 
-/** The grouped button layout (preserving groups), for laying out sections in the UI. */
+/**
+ * The grouped button layout (preserving groups), for laying out sections in the UI. For a team
+ * event, with no player named, it leaves out what only makes sense with one, and any group that
+ * empties.
+ */
 export function getButtonGroups(
   config: SportConfig,
   tier: StatTier,
+  { forTeam = false }: { forTeam?: boolean } = {},
 ): Array<{ id: string; label: string; buttons: EventTypeDef[] }> {
   const byId = new Map(config.eventTypes.map((e) => [e.id, e]));
-  return config.buttonLayout[tier].map((group) => ({
-    id: group.id,
-    label: group.label,
-    buttons: group.eventTypeIds
-      .map((id) => byId.get(id))
-      .filter((e): e is EventTypeDef => e !== undefined),
-  }));
+  return config.buttonLayout[tier]
+    .map((group) => ({
+      id: group.id,
+      label: group.label,
+      buttons: group.eventTypeIds
+        .map((id) => byId.get(id))
+        .filter((e): e is EventTypeDef => e !== undefined && !(forTeam && e.playerOnly)),
+    }))
+    .filter((group) => group.buttons.length > 0);
 }
 
 /** The chained follow-up prompts to show after recording a given event type (e.g. Goal → assist). */

@@ -9,19 +9,18 @@ import type {
   RecordEventInput,
   StatTier,
 } from '@bleachers/types';
-import { getSportConfig, reduceMatch } from '@bleachers/sport-engine';
+import { getSportConfig, reduceMatch, withFollowUps } from '@bleachers/sport-engine';
 import type { Sport } from '@bleachers/types';
 import { isMatchGone } from './api';
 import {
-  dequeueEvents,
-  dequeueVoid,
   enqueueEvent,
   enqueueVoid,
   flushQueue,
+  forgetUnsent,
   queuedForMatch,
   queuedVoidsForMatch,
   queueSize,
-  sendVoid,
+  sendQueuedVoid,
 } from './offline/queue';
 import { useActiveOrgId } from './org-store';
 import { useConnectivity } from './store';
@@ -35,6 +34,19 @@ interface RecordArgs {
   period: number;
   clockMs: number;
   requiresPlayer: boolean;
+}
+
+/**
+ * What still stands, latest first. Events recorded with no signal reach the server together and
+ * share one `recordedAt`, so the match clock settles those.
+ */
+export function newestFirst(events: readonly MatchEvent[]): MatchEvent[] {
+  return events
+    .filter((e) => !e.voided)
+    .sort(
+      (a, b) =>
+        b.recordedAt.localeCompare(a.recordedAt) || b.period - a.period || b.clockMs - a.clockMs,
+    );
 }
 
 /**
@@ -153,9 +165,9 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
    * Remove one event: a mis-tap from ten minutes ago as much as the last one. The event's row stays
    * on the server, flagged voided, so the timeline, score and stats recompute without it.
    *
-   * Works with no signal: a removal of a synced event is queued before it's sent and keeps being
-   * sent until the server settles it. Calling this again for an event already on its way out (a
-   * second tap on a closing sheet) does nothing.
+   * Works with no signal: unless the event was never sent, its removal is queued before it's sent
+   * and keeps being sent until the server settles it. Calling this again for an event already on
+   * its way out (a second tap on a closing sheet) does nothing.
    */
   const voidEvent = useCallback(
     async (target: MatchEvent) => {
@@ -166,10 +178,8 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
       setLocalVoids((prev) => new Set(prev).add(id));
 
       try {
-        // Never reached the server: forget it here and that's the whole removal.
-        const queued = await queuedForMatch(matchId);
-        if (queued.some((q) => q.id === id)) {
-          await dequeueEvents([id]);
+        // Never sent: forget it here and that's the whole removal.
+        if (await forgetUnsent(id)) {
           setOverlay((prev) => {
             const next = { ...prev };
             delete next[id];
@@ -181,10 +191,7 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
         await enqueueVoid(matchId, id);
         setPending(await queueSize());
         if (typeof navigator !== 'undefined' && !navigator.onLine) return; // sent on reconnect
-        const outcome = await sendVoid(matchId, id);
-        // Removed, or refused for good (the match ended meanwhile): either way the server has
-        // answered, and the refetch that follows shows which. A retry stays queued.
-        if (outcome !== 'retry') await dequeueVoid(id);
+        await sendQueuedVoid(matchId, id);
       } finally {
         inFlight.current.delete(id);
         // Also wakes the queue tracker above, which settles this removal once the server's
@@ -195,13 +202,20 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     [matchId, setPending],
   );
 
-  const undoLast = useCallback(async () => {
-    const active = events
-      .filter((e) => !e.voided)
-      .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
-    const last = active[active.length - 1];
-    if (last) await voidEvent(last);
-  }, [events, voidEvent]);
+  /**
+   * Take back the last thing recorded, and say what it was (null when there's nothing left). A goal
+   * and its assist are two taps, so two undos: the assist first, even when the two reached the
+   * server together and carry the same time.
+   */
+  const undoLast = useCallback((): MatchEvent | null => {
+    const active = newestFirst(events);
+    const last = active[0];
+    if (!last) return null;
+    const line = withFollowUps(getSportConfig(sport), active).find((l) => l.event === last);
+    const target = line?.followUp ?? last;
+    void voidEvent(target);
+    return target;
+  }, [events, sport, voidEvent]);
 
   // Refetched after every tap, so it's often the first to hear that an owner deleted the match.
   const gone = isMatchGone(eventsError);

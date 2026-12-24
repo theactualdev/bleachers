@@ -1,10 +1,12 @@
 'use client';
 
+import { useId, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import type { SportConfig } from '@bleachers/sport-engine';
 import { getButtonGroups } from '@bleachers/sport-engine';
 import type { StatTier } from '@bleachers/types';
+import { useDialog } from '@/components/ui/use-dialog';
 import { cn } from '@/lib/utils';
 
 const intentClass: Record<string, string> = {
@@ -17,6 +19,7 @@ const intentClass: Record<string, string> = {
 export function EventPicker({
   config,
   tier,
+  forTeam,
   subtitle,
   open,
   onPick,
@@ -24,12 +27,17 @@ export function EventPicker({
 }: {
   config: SportConfig;
   tier: StatTier;
+  /** No player named, so what only makes sense with one isn't offered. */
+  forTeam: boolean;
   subtitle: string;
   open: boolean;
   onPick: (eventTypeId: string) => void;
   onClose: () => void;
 }) {
-  const groups = getButtonGroups(config, tier);
+  const groups = getButtonGroups(config, tier, { forTeam });
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialog({ open, onClose, panelRef });
 
   return (
     <AnimatePresence>
@@ -43,7 +51,12 @@ export function EventPicker({
             onClick={onClose}
           />
           <motion.div
-            className="glass-strong rim fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[82dvh] max-w-2xl overflow-y-auto rounded-t-3xl p-5 pb-[max(2rem,env(safe-area-inset-bottom))]"
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="glass-strong rim fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[82dvh] max-w-2xl overflow-y-auto rounded-t-3xl p-5 pb-[max(2rem,env(safe-area-inset-bottom))] focus:outline-none"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
@@ -53,7 +66,9 @@ export function EventPicker({
             <div className="mb-4 flex items-center justify-between">
               <div className="min-w-0">
                 <p className="text-eyebrow text-ink-3">Record event</p>
-                <p className="text-ink-1 truncate text-lg font-semibold">{subtitle}</p>
+                <p id={titleId} className="text-ink-1 truncate text-lg font-semibold">
+                  {subtitle}
+                </p>
               </div>
               <button
                 onClick={onClose}

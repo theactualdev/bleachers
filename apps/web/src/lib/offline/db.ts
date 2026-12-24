@@ -9,9 +9,11 @@ export interface QueuedEvent extends RecordEventInput {
   /** Local bookkeeping. */
   queuedAt: number;
   attempts: number;
+  /** Set just before it's sent: from then on the server may have it, answer or no answer. */
+  sent?: boolean;
 }
 
-/** A removal (void) of an already-synced event, awaiting the server. */
+/** A removal (void) of an event the server has, or may have, awaiting the server. */
 export interface QueuedVoid {
   eventId: string;
   matchId: string;
