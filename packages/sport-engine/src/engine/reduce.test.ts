@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MatchEvent } from '@bleachers/types';
 import { footballConfig } from '../config/football.js';
-import { reduceMatch } from './reduce.js';
+import { reduceMatch, scoreOf, scoringEventTypes } from './reduce.js';
 
 const MATCH = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 let seq = 0;
@@ -24,6 +24,38 @@ function ev(partial: Partial<MatchEvent> & Pick<MatchEvent, 'type' | 'side'>): M
     ...partial,
   };
 }
+
+describe('scoreOf', () => {
+  it('adds up goals, crediting an own goal to the other side', () => {
+    expect(
+      scoreOf(footballConfig, [
+        { type: 'goal', side: 'HOME' },
+        { type: 'goal', side: 'AWAY' },
+        { type: 'own_goal', side: 'AWAY' },
+        { type: 'yellow_card', side: 'HOME' },
+      ]),
+    ).toEqual([2, 1]);
+    expect(scoreOf(footballConfig, [])).toEqual([0, 0]);
+  });
+
+  it('gives the same score as the full reducer from the scoring events alone', () => {
+    const events = [
+      ev({ type: 'shot', side: 'HOME' }),
+      ev({ type: 'goal', side: 'HOME' }),
+      ev({ type: 'own_goal', side: 'HOME' }),
+      ev({ type: 'goal', side: 'AWAY', period: 2 }),
+      ev({ type: 'red_card', side: 'AWAY', period: 2 }),
+    ];
+    const scoring = scoringEventTypes(footballConfig);
+    expect(scoring).toEqual(['goal', 'own_goal']);
+    expect(
+      scoreOf(
+        footballConfig,
+        events.filter((e) => scoring.includes(e.type)),
+      ),
+    ).toEqual(reduceMatch(footballConfig, MATCH, events).score);
+  });
+});
 
 describe('reduceMatch — football scoring', () => {
   it('counts goals for the scoring side', () => {

@@ -76,6 +76,30 @@ function buildStatValues(
   return values;
 }
 
+/** The event types that put something on the scoreboard: all a score can be counted from. */
+export function scoringEventTypes(config: SportConfig): string[] {
+  return config.eventTypes.filter((e) => e.score).map((e) => e.id);
+}
+
+/**
+ * Just the score, for a list of matches that shows no more than that. The caller leaves out voided
+ * events; ones that don't score can be left out too.
+ */
+export function scoreOf(
+  config: SportConfig,
+  events: readonly Pick<MatchEvent, 'type' | 'side'>[],
+): [number, number] {
+  const scores = new Map(config.eventTypes.map((e) => [e.id, e.score]));
+  const score: [number, number] = [0, 0];
+  for (const ev of events) {
+    const def = scores.get(ev.type);
+    if (!def) continue;
+    const side = def.side === 'SAME' ? ev.side : OTHER[ev.side];
+    score[side === 'HOME' ? 0 : 1] += def.points;
+  }
+  return score;
+}
+
 /**
  * Fold a match's event stream into fully-derived statistics. Pure and deterministic:
  * the same events + config always produce the same result. Voided events are ignored.
@@ -152,7 +176,7 @@ export function reduceMatch(
     });
   }
 
-  const teamStatColumns = config.eventTypes.filter((e) => e.score).map((e) => e.id);
+  const teamStatColumns = scoringEventTypes(config);
   const teamStats = {
     HOME: buildStatValues(
       teamStatColumns,

@@ -2,23 +2,19 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { CompetitionFormat, Sport } from '@bleachers/types';
+import type { CompetitionFormat } from '@bleachers/types';
 import { API_URL } from '@/lib/api-url';
 import { formatLabel } from '@/lib/competition-format';
-import { PublicMatchRow, TeamMark, type PublicMatchRowData } from '@/components/public-match-row';
-
-interface PublicTeam {
-  id: string;
-  name: string;
-  colors: { primary: string; secondary?: string };
-  logo: string | null;
-  sport: Sport;
-  isAdHoc: boolean;
-}
+import {
+  PublicMatchRow,
+  TeamMark,
+  type PublicMatchRowData,
+  type PublicTeamMark,
+} from '@/components/public-match-row';
 
 interface PublicOrgProfile {
   org: { name: string; slug: string; logo: string | null };
-  teams: PublicTeam[];
+  teams: (PublicTeamMark & { id: string })[];
   recentMatches: PublicMatchRowData[];
   /** Fixtures not yet played, soonest first. */
   upcomingMatches: PublicMatchRowData[];
@@ -78,7 +74,7 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
           </div>
         )}
         <div className="min-w-0">
-          <h1 className="font-display text-ink-1 truncate text-2xl font-bold tracking-tight">
+          <h1 className="font-display text-ink-1 break-words text-2xl font-bold tracking-tight">
             {org.name}
           </h1>
           <p className="text-ink-3 text-sm">
@@ -96,10 +92,19 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
         ) : (
           <div className="space-y-2">
             {teams.map((t) => (
-              <div key={t.id} className="glass rim flex items-center gap-3 rounded-xl p-3">
+              <Link
+                key={t.id}
+                href={`/t/${t.id}`}
+                className="glass rim ease-spring flex items-center gap-3 rounded-xl p-3 transition-all duration-200 active:scale-[0.99]"
+              >
                 <TeamMark team={t} className="h-9 w-9" />
-                <span className="text-ink-1 font-semibold">{t.name}</span>
-              </div>
+                <span className="text-ink-1 min-w-0 flex-1 break-words font-semibold">
+                  {t.name}
+                </span>
+                <span className="text-ink-3 shrink-0 text-xs" aria-hidden="true">
+                  Results ›
+                </span>
+              </Link>
             ))}
           </div>
         )}
@@ -150,12 +155,6 @@ export default async function PublicOrgPage({ params }: { params: Promise<{ slug
           </div>
         )}
       </section>
-
-      <div className="text-ink-3 mt-5 flex items-center justify-center text-sm">
-        <Link className="hover:underline" href="/">
-          Open Bleachers
-        </Link>
-      </div>
     </div>
   );
 }

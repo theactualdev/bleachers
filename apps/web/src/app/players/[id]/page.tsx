@@ -9,6 +9,7 @@ import { usePlayerCareer, usePlayerMatches, usePlayers } from '@/lib/hooks';
 import { ExpandablePhoto } from '@/components/ui/photo-viewer';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/misc';
+import { MatchDay } from '@/components/kickoff-time';
 import { StatGrid } from '@/components/stat-grid';
 import { QueryErrorState } from '@/components/ui/query-error';
 import { Button } from '@/components/ui/button';
@@ -94,7 +95,7 @@ function PlayerProfile({ id }: { id: string }) {
                               v {m.opponentName}
                             </p>
                             <p className="text-ink-3 text-xs">
-                              {new Date(m.scheduledAt).toLocaleDateString()}
+                              <MatchDay iso={m.scheduledAt} />
                             </p>
                           </div>
                           <span className="font-display tabnums text-ink-1 text-base">

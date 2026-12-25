@@ -66,6 +66,20 @@ export function kickoffParts(
   return { day: `${part('weekday')} ${part('day')} ${part('month')}`, time };
 }
 
+/**
+ * The day a match was played, for a result: "Today", "Yesterday", "Sat 12 Dec", and the year too
+ * once it isn't this one.
+ */
+export function matchDay(iso: string, { now = new Date(), timeZone }: KickoffOptions = {}): string {
+  const played = dayIn(new Date(iso), timeZone);
+  if (played === dayIn(new Date(now.getTime() - 24 * 60 * 60_000), timeZone)) return 'Yesterday';
+  const { day } = kickoffParts(iso, { now, timeZone });
+  if (day === 'Today' || day === 'Tomorrow') return day;
+  const year = (at: Date) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric' }).format(at);
+  return year(new Date(iso)) === year(now) ? day : `${day} ${year(new Date(iso))}`;
+}
+
 /** "Today, 18:00", "Tomorrow, 10:00", or "Sun 27 Dec, 10:30". */
 export function formatKickoff(iso: string, options: KickoffOptions = {}): string {
   const { day, time } = kickoffParts(iso, options);

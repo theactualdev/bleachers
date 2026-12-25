@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { KickoffTime } from '@/components/kickoff-time';
-import { Badge, LiveDot } from '@/components/ui/misc';
-import { isHalfTime, type ClockFields } from '@/lib/match-clock';
+import { InPlayBadge } from '@/components/in-play-badge';
+import { KickoffTime, MatchDay } from '@/components/kickoff-time';
+import { isInPlay, type ClockFields } from '@/lib/match-clock';
 
 export interface PublicTeamMark {
   name: string;
@@ -39,53 +39,56 @@ export function TeamMark({ team, className }: { team: PublicTeamMark; className:
   );
 }
 
-function statusBadge(m: PublicMatchRowData) {
-  // Paused is still in play (half time, a stoppage): it reads as live, labelled so.
-  if (m.status === 'LIVE' || m.status === 'PAUSED') {
-    return (
-      <Badge variant="live" className="shrink-0">
-        <LiveDot />
-        {isHalfTime(m) ? 'HT' : m.status === 'PAUSED' ? 'Paused' : 'Live'}
-      </Badge>
-    );
-  }
-  // A fixture: the day and the kick-off, which is what a parent needs to get there. Two short
-  // lines rather than a badge, so the team names beside it keep their room.
+/** Where a match stands: being played, when it kicks off, or that it's over and when it was. */
+function Status({ match: m }: { match: PublicMatchRowData }) {
+  if (isInPlay(m.status)) return <InPlayBadge match={m} />;
+  // A fixture: the day and the kick-off, which is what a parent needs to get there.
   if (m.status === 'SCHEDULED') {
-    return <KickoffTime iso={m.scheduledAt} stacked className="text-ink-3 shrink-0 text-xs" />;
+    return <KickoffTime iso={m.scheduledAt} stacked className="text-ink-3 text-xs" />;
   }
-  const label = m.status === 'COMPLETED' ? 'FT' : 'Abandoned';
   return (
-    <Badge variant="muted" className="shrink-0">
-      {label}
-    </Badge>
+    <span className="text-ink-3 flex flex-col items-end text-xs leading-tight">
+      <span className="text-ink-1 font-medium">
+        {m.status === 'COMPLETED' ? 'FT' : 'Abandoned'}
+      </span>
+      <MatchDay iso={m.scheduledAt} />
+    </span>
   );
 }
 
-/** One match on a public page (club, competition): both teams, the score and where it stands. */
-export function PublicMatchRow({ match: m }: { match: PublicMatchRowData }) {
+/** One side of a match. The name wraps rather than being cut: "Audi…" could be anyone. */
+function Side({ team, score }: { team: PublicTeamMark; score: number | null }) {
   return (
-    <Link href={`/m/${m.id}`}>
-      <div className="glass rim ease-spring flex items-center gap-3 rounded-xl p-3 transition-all duration-200 active:scale-[0.99]">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <TeamMark team={m.homeTeam} className="h-6 w-6" />
-          <span className="text-ink-1 truncate text-sm font-medium">{m.homeTeam.name}</span>
-          {m.status === 'SCHEDULED' ? (
-            <span className="text-ink-3 shrink-0 text-sm">v</span>
-          ) : (
-            <span
-              className="font-display tabnums text-ink-1 shrink-0 text-lg leading-none"
-              aria-label={`${m.homeScore}–${m.awayScore}`}
-            >
-              {m.homeScore}
-              <span className="text-ink-3 mx-1">–</span>
-              {m.awayScore}
-            </span>
-          )}
-          <span className="text-ink-1 truncate text-sm font-medium">{m.awayTeam.name}</span>
-          <TeamMark team={m.awayTeam} className="h-6 w-6" />
-        </div>
-        {statusBadge(m)}
+    <div className="flex items-center gap-2">
+      <TeamMark team={team} className="h-6 w-6" />
+      <span className="text-ink-1 min-w-0 flex-1 break-words text-sm font-medium leading-tight">
+        {team.name}
+      </span>
+      {score !== null && (
+        <span className="font-display tabnums text-ink-1 shrink-0 text-lg leading-none">
+          {score}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One match on a public page (club, team, competition): both teams, the score, where it stands. */
+export function PublicMatchRow({ match: m }: { match: PublicMatchRowData }) {
+  // Not played yet: no 0–0 it hasn't got.
+  const played = m.status !== 'SCHEDULED';
+  return (
+    <Link
+      href={`/m/${m.id}`}
+      className="glass rim ease-spring flex items-center gap-3 rounded-xl p-3 transition-all duration-200 active:scale-[0.99]"
+    >
+      <div className="min-w-0 flex-1 space-y-2">
+        <Side team={m.homeTeam} score={played ? m.homeScore : null} />
+        <Side team={m.awayTeam} score={played ? m.awayScore : null} />
+      </div>
+      {/* As wide as "Abandoned", so the scores line up from one row to the next. */}
+      <div className="border-hairline flex min-h-10 min-w-20 shrink-0 items-center justify-end border-l pl-3">
+        <Status match={m} />
       </div>
     </Link>
   );

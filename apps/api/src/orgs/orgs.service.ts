@@ -6,9 +6,13 @@ import {
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { CreateOrgInput, OrgRole, UpdateOrgInput } from '@bleachers/types';
-import { getSportConfig, reduceMatch } from '@bleachers/sport-engine';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { toEvent } from '../common/serialize.js';
+import {
+  comingUp,
+  publicMatchInclude,
+  toPublicMatch,
+  toPublicTeam,
+} from '../common/public-match.js';
 import { MembershipService } from './membership.service.js';
 import { makeSlug } from './slug.js';
 
@@ -168,30 +172,18 @@ export class OrgsService {
       where: { organizationId: org.id },
       orderBy: { name: 'asc' },
     });
-    const matches = await this.prisma.match.findMany({
+    const recent = await this.prisma.match.findMany({
       where: { organizationId: org.id, status: { in: ['LIVE', 'PAUSED', 'COMPLETED'] } },
       orderBy: { scheduledAt: 'desc' },
       take: 20,
-      include: { homeTeam: true, awayTeam: true, events: { where: { voided: false } } },
+      include: publicMatchInclude,
     });
-    // Scores aren't stored; they're folded from each match's events, as everywhere else.
-    const recentMatches = matches.map(({ events, ...m }) => {
-      const stats = reduceMatch(getSportConfig(m.sport), m.id, events.map(toEvent), m.statTier);
-      return { ...m, homeScore: stats.score[0], awayScore: stats.score[1] };
-    });
-    // Fixtures coming up, soonest first. One that was due over a day ago and never kicked off
-    // fell through: it isn't coming up any more.
-    const fixtures = await this.prisma.match.findMany({
-      where: {
-        organizationId: org.id,
-        status: 'SCHEDULED',
-        scheduledAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
-      },
+    const upcoming = await this.prisma.match.findMany({
+      where: { organizationId: org.id, ...comingUp() },
       orderBy: { scheduledAt: 'asc' },
       take: 10,
-      include: { homeTeam: true, awayTeam: true },
+      include: publicMatchInclude,
     });
-    const upcomingMatches = fixtures.map((m) => ({ ...m, homeScore: 0, awayScore: 0 }));
     // Each links to the competition's public page (table and top scorers).
     const competitions = await this.prisma.competition.findMany({
       where: { organizationId: org.id },
@@ -200,9 +192,9 @@ export class OrgsService {
     });
     return {
       org: { name: org.name, slug: org.slug, logo: org.logo },
-      teams,
-      recentMatches,
-      upcomingMatches,
+      teams: teams.map(toPublicTeam),
+      recentMatches: recent.map(toPublicMatch),
+      upcomingMatches: upcoming.map(toPublicMatch),
       competitions,
     };
   }

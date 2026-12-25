@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Locator } from '@playwright/test';
 import { registerTeam, send } from './club-api';
 
 /** A match between two fresh teams of the editor's club, already kicked off. */
@@ -43,3 +44,9 @@ export function goalAt(matchId: string, side: 'HOME' | 'AWAY', minute: number) {
     clockMs: (minute - 1) * 60_000 + 30_000,
   };
 }
+
+/** Whether some of this text is hidden for want of room. */
+export const cutShort = (text: Locator) =>
+  text.evaluate(
+    (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+  );

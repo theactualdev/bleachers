@@ -8,9 +8,16 @@ import type {
   RegisterTeamInput,
   UpdateTeamInput,
 } from '@bleachers/types';
+import { computeTeamStats } from '@bleachers/sport-engine';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MembershipService } from '../orgs/membership.service.js';
+import {
+  comingUp,
+  publicMatchInclude,
+  toPublicMatch,
+  toPublicTeam,
+} from '../common/public-match.js';
 import { toPlayer, toRosterEntry, toTeam } from '../common/serialize.js';
 
 @Injectable()
@@ -44,6 +51,51 @@ export class TeamsService {
     if (!team) throw new NotFoundException('Team not found');
     await this.members.assertMember(userId, team.organizationId, 'VIEWER');
     return toTeam(team);
+  }
+
+  /**
+   * The team's public page, for anyone with the link and no account: its record, results and
+   * fixtures. Only while the club's own page is public, since that is the club's switch for it.
+   * The squad stays out: most of these teams are children.
+   */
+  async publicView(id: string) {
+    const team = await this.prisma.team.findUnique({
+      where: { id },
+      include: { organization: { select: { name: true, slug: true, isPublic: true } } },
+    });
+    if (!team || !team.organization.isPublic) throw new NotFoundException('Team not found');
+
+    const theirs = {
+      organizationId: team.organizationId,
+      OR: [{ homeTeamId: id }, { awayTeamId: id }],
+    } satisfies Prisma.MatchWhereInput;
+    const played = await this.prisma.match.findMany({
+      where: { ...theirs, status: { in: ['LIVE', 'PAUSED', 'COMPLETED'] } },
+      orderBy: { scheduledAt: 'desc' },
+      include: publicMatchInclude,
+    });
+    const upcoming = await this.prisma.match.findMany({
+      where: { ...theirs, ...comingUp() },
+      orderBy: { scheduledAt: 'asc' },
+      take: 10,
+      include: publicMatchInclude,
+    });
+
+    const matches = played.map(toPublicMatch);
+    const results = matches
+      .filter((m) => m.status === 'COMPLETED')
+      .map((m) =>
+        m.homeTeam.id === id
+          ? { goalsFor: m.homeScore, goalsAgainst: m.awayScore }
+          : { goalsFor: m.awayScore, goalsAgainst: m.homeScore },
+      );
+    return {
+      team: toPublicTeam(team),
+      club: { name: team.organization.name, slug: team.organization.slug },
+      record: computeTeamStats(id, results),
+      recentMatches: matches.slice(0, 20),
+      upcomingMatches: upcoming.map(toPublicMatch),
+    };
   }
 
   async create(userId: string, orgId: string, input: CreateTeamInput) {

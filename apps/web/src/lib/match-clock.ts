@@ -57,6 +57,11 @@ export function withQueuedClock<T extends ClockFields>(match: T, queued: QueuedC
   };
 }
 
+/** LIVE or PAUSED — the states where clocks tick and surfaces poll. */
+export function isInPlay(status: string): boolean {
+  return status === 'LIVE' || status === 'PAUSED';
+}
+
 /** Between the halves: the first has been ended and the second hasn't kicked off. */
 export function isHalfTime(m: ClockFields): boolean {
   return isBreak(m, timingOf(m));

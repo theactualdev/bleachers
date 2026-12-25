@@ -1,6 +1,6 @@
 import { type Locator, expect, test } from '@playwright/test';
 import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
-import { goalAt, liveMatch } from './helpers/matches';
+import { cutShort, goalAt, liveMatch } from './helpers/matches';
 
 /**
  * The live page in the cases the wizard's end-to-end run doesn't reach: removing an event with no
@@ -276,12 +276,6 @@ const spills = (box: Locator) =>
       return c.width > 0 && (c.left < left - 0.5 || c.right > right + 0.5);
     });
   });
-
-/** Whether some of this text is hidden for want of room. */
-const cutShort = (text: Locator) =>
-  text.evaluate(
-    (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
-  );
 
 test('the live screen fits a small phone, long team names and all', async ({ page }) => {
   const { matchId } = await liveMatch('Union Athletic', 'Manchester Road Juniors');

@@ -97,7 +97,7 @@ export default async function PublicCompetitionPage({
             Table
           </h2>
           {standings.length > 0 ? (
-            <StandingsTable rows={standings} linkTeams={false} />
+            <StandingsTable rows={standings} teamsAt={club.slug ? '/t' : null} />
           ) : (
             <p className="text-ink-3 text-sm">
               The table fills in as matches finish. Nothing has been played yet.
@@ -158,12 +158,6 @@ export default async function PublicCompetitionPage({
           <p className="text-ink-2 text-sm">No matches yet</p>
         </div>
       )}
-
-      <div className="text-ink-3 mt-5 flex items-center justify-center text-sm">
-        <Link className="hover:underline" href="/">
-          Open Bleachers
-        </Link>
-      </div>
     </div>
   );
 }

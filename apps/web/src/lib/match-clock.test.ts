@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   clockCaption,
+  type ClockFields,
   isHalfTime,
+  isInPlay,
   minuteOf,
+  type QueuedClockAction,
   suggestedHalfLengthMs,
   withQueuedClock,
-  type ClockFields,
-  type QueuedClockAction,
 } from './match-clock';
 
 const T0 = Date.parse('2026-12-20T10:00:00.000Z');
@@ -121,5 +122,15 @@ describe('suggestedHalfLengthMs', () => {
 
   it('falls back to the sport’s half length for teams that haven’t played', () => {
     expect(suggestedHalfLengthMs([played('u14', 'z', 5, 35)], ['u12'], 45 * MIN)).toBe(45 * MIN);
+  });
+});
+
+describe('isInPlay', () => {
+  it('is true only while the match is live or paused', () => {
+    expect(isInPlay('LIVE')).toBe(true);
+    expect(isInPlay('PAUSED')).toBe(true);
+    expect(isInPlay('SCHEDULED')).toBe(false);
+    expect(isInPlay('COMPLETED')).toBe(false);
+    expect(isInPlay('ABANDONED')).toBe(false);
   });
 });

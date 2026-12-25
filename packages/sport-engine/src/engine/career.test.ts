@@ -36,6 +36,20 @@ describe('aggregatePlayerCareer', () => {
     expect(career.appearances).toBe(2);
   });
 
+  it('names each stat in full, not by its scoring-button initials', () => {
+    const career = aggregatePlayerCareer(
+      footballConfig,
+      'p1',
+      [goal('m1', 'p1')],
+      1,
+      new Set(['m1']),
+    );
+    for (const list of [career.totals, career.averages]) {
+      const labels = list.map((s) => s.label);
+      expect(labels).toEqual(expect.arrayContaining(['Shot on Target', 'Yellow Card', 'Red Card']));
+    }
+  });
+
   it('excludes voided events', () => {
     const events = [goal('m1', 'p1'), goal('m1', 'p1', true)];
     const career = aggregatePlayerCareer(footballConfig, 'p1', events, 1, NONE);

@@ -10,8 +10,8 @@ import { MatchTimeline } from '@/components/match-timeline';
 import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { API_URL } from '@/lib/api-url';
-import { clockCaption, isHalfTime, minuteOf } from '@/lib/match-clock';
-import { isInPlay, useNow } from '@/lib/use-now';
+import { clockCaption, isHalfTime, isInPlay, minuteOf } from '@/lib/match-clock';
+import { useNow } from '@/lib/use-now';
 import { formatClock } from '@/lib/utils';
 
 interface PublicTeam {

@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header';
 import { MatchCard } from '@/components/match-card';
 import { useCompetitions, useMatches } from '@/lib/hooks';
 import { useCanEdit } from '@/lib/org-store';
+import { isInPlay } from '@/lib/match-clock';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
@@ -17,8 +18,8 @@ function Dashboard() {
   const { data: matches, isLoading, isError, error, refetch } = useMatches();
   const competitions = useCompetitions();
   const canEdit = useCanEdit();
-  const live = matches?.filter((m) => m.status === 'LIVE') ?? [];
-  const rest = matches?.filter((m) => m.status !== 'LIVE') ?? [];
+  const live = matches?.filter((m) => isInPlay(m.status)) ?? [];
+  const rest = matches?.filter((m) => !isInPlay(m.status)) ?? [];
 
   return (
     <>

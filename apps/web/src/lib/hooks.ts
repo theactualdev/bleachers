@@ -30,8 +30,15 @@ import type { SportConfig } from '@bleachers/sport-engine';
 import { apiDelete, apiGet, apiPatch, apiPost, API_URL, ApiError, isMatchGone } from './api';
 import { supabase } from './supabase';
 import { useActiveOrgId, useOrgStore } from './org-store';
+import type { PlayerTeam } from './player-search';
+import { isInPlay } from './match-clock';
 
-export type MatchWithTeams = Match & { homeTeam: Team; awayTeam: Team };
+export type MatchWithTeams = Match & {
+  homeTeam: Team;
+  awayTeam: Team;
+  /** [home, away], in lists. Missing from a server older than this, and from a match on its own. */
+  score?: [number, number];
+};
 type MatchDetail = MatchWithTeams & { lineups: MatchLineup[] };
 
 // ── Current user / org bootstrap ────────────────────────────────────────────
@@ -155,10 +162,11 @@ export const useRoster = (teamId: string) => {
 };
 
 /**
- * A map of playerId → the teams that player is currently on, built from the
- * (cached, shared) per-team roster queries. Used to show "already on X" hints.
+ * Which teams each player is on, and their number there, built from the (cached, shared) per-team
+ * roster queries. `complete` once every squad is in: until then, a player missing from the map may
+ * just not have loaded, and can't be called teamless.
  */
-export function useTeamMemberships(): Map<string, Team[]> {
+export function useTeamMemberships(): { byPlayer: Map<string, PlayerTeam[]>; complete: boolean } {
   const orgId = useActiveOrgId();
   const { data: teams } = useTeams();
   const rosters = useQueries({
@@ -169,15 +177,15 @@ export function useTeamMemberships(): Map<string, Team[]> {
     })),
   });
 
-  const byPlayer = new Map<string, Team[]>();
+  const byPlayer = new Map<string, PlayerTeam[]>();
   (teams ?? []).forEach((team, i) => {
     for (const entry of rosters[i]?.data ?? []) {
       const list = byPlayer.get(entry.playerId) ?? [];
-      list.push(team);
+      list.push({ team, jerseyNumber: entry.jerseyNumber });
       byPlayer.set(entry.playerId, list);
     }
   });
-  return byPlayer;
+  return { byPlayer, complete: !!teams && rosters.every((r) => r.data !== undefined) };
 }
 
 export function useAddToRoster(teamId: string) {
@@ -363,6 +371,10 @@ export const useMatches = () => {
   });
 };
 
+/** Keeps a list's scores moving while one of its matches is being played. */
+const whileInPlay = (query: { state: { data?: MatchWithTeams[] } }) =>
+  query.state.data?.some((m) => isInPlay(m.status)) ? 15_000 : false;
+
 /** Matches involving one team, for the club page. Same org scope as useMatches. */
 export const useTeamMatches = (teamId: string) => {
   const orgId = useActiveOrgId();
@@ -370,6 +382,7 @@ export const useTeamMatches = (teamId: string) => {
     queryKey: ['matches', orgId, 'team', teamId],
     queryFn: () => apiGet<MatchWithTeams[]>(`/api/matches?teamId=${teamId}`),
     enabled: !!teamId && !!orgId,
+    refetchInterval: whileInPlay,
   });
 };
 
@@ -486,12 +499,12 @@ export const useSportConfig = (sport: string) =>
   });
 
 // ── Stats & events ───────────────────────────────────────────────────────────
-export const useMatchStats = (id: string, opts?: { refetchMs?: number }) => {
+export const useMatchStats = (id: string, opts?: { refetchMs?: number; enabled?: boolean }) => {
   const orgId = useActiveOrgId();
   return useQuery({
     queryKey: ['match-stats', orgId, id],
     queryFn: () => apiGet<MatchStats>(`/api/matches/${id}/stats`),
-    enabled: !!id && !!orgId,
+    enabled: !!id && !!orgId && (opts?.enabled ?? true),
     refetchInterval: opts?.refetchMs ?? false,
   });
 };
@@ -552,6 +565,7 @@ export const useCompetitionMatches = (id: string) => {
     queryKey: ['matches', orgId, 'competition', id],
     queryFn: () => apiGet<MatchWithTeams[]>(`/api/matches?competitionId=${id}`),
     enabled: !!id && !!orgId,
+    refetchInterval: whileInPlay,
   });
 };
 

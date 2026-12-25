@@ -31,10 +31,10 @@ import { PeriodScores, StatComparison } from '@/components/stat-comparison';
 import { InlineQueryError, QueryErrorState } from '@/components/ui/query-error';
 import { API_URL, ApiError } from '@/lib/api';
 import { useLiveMatch } from '@/lib/live-match';
-import { isHalfTime, minuteOf } from '@/lib/match-clock';
+import { isHalfTime, isInPlay, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
 import { useCanDeleteMatch, useCanEdit } from '@/lib/org-store';
-import { isInPlay, useNow } from '@/lib/use-now';
+import { useNow } from '@/lib/use-now';
 import { formatClock } from '@/lib/utils';
 
 function MatchDetail({ id }: { id: string }) {

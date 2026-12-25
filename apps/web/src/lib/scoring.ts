@@ -25,7 +25,7 @@ import {
 import { useActiveOrgId } from './org-store';
 import { useConnectivity } from './store';
 import { uuid } from './utils';
-import { useMatchEvents } from './hooks';
+import { useMatchEvents, type MatchWithTeams } from './hooks';
 
 interface RecordArgs {
   type: string;
@@ -130,6 +130,21 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
     [events, matchId, sport, tier],
   );
 
+  // Until the server's events are in, an empty timeline doesn't mean nothing was recorded.
+  const loaded = serverEvents !== undefined;
+
+  // Going back to a list shows the score from here at once, not the one it loaded before kick-off.
+  // Still marked out of date, so it's fetched again too: the clock may have moved as well.
+  const [homeScore, awayScore] = stats.score;
+  useEffect(() => {
+    if (!loaded) return;
+    const lists = { queryKey: ['matches', orgId] };
+    qc.setQueriesData<MatchWithTeams[]>(lists, (old) =>
+      old?.map((m) => (m.id === matchId && m.score ? { ...m, score: [homeScore, awayScore] } : m)),
+    );
+    void qc.invalidateQueries({ ...lists, refetchType: 'none' });
+  }, [loaded, homeScore, awayScore, matchId, orgId, qc]);
+
   const syncNow = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     await flushQueue();
@@ -219,9 +234,6 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
 
   // Refetched after every tap, so it's often the first to hear that an owner deleted the match.
   const gone = isMatchGone(eventsError);
-
-  // Until the server's events are in, an empty timeline doesn't mean nothing was recorded.
-  const loaded = serverEvents !== undefined;
 
   return { events, stats, record, undoLast, voidEvent, syncNow, gone, loaded };
 }

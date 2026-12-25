@@ -20,6 +20,7 @@ export function Nav() {
     pathname.startsWith('/m/') ||
     pathname.startsWith('/o/') ||
     pathname.startsWith('/c/') ||
+    pathname.startsWith('/t/') ||
     pathname.startsWith('/join/') ||
     pathname.endsWith('/live') ||
     pathname === '/login' ||

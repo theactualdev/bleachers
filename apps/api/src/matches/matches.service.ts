@@ -16,6 +16,7 @@ import {
 } from '@bleachers/sport-engine';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MembershipService } from '../orgs/membership.service.js';
+import { scoreFrom, scoringEvents } from '../common/public-match.js';
 import { toLineup, toMatch, toTeam } from '../common/serialize.js';
 
 @Injectable()
@@ -55,6 +56,7 @@ export class MatchesService {
     }
   }
 
+  /** The club's matches, each with its score, so a list never has to ask for them one by one. */
   async list(userId: string, orgId: string, teamId?: string, competitionId?: string) {
     await this.members.assertMember(userId, orgId, 'VIEWER');
     const matches = await this.prisma.match.findMany({
@@ -64,10 +66,11 @@ export class MatchesService {
         ...(competitionId ? { competitionId } : {}),
       },
       orderBy: { scheduledAt: 'desc' },
-      include: { homeTeam: true, awayTeam: true },
+      include: { homeTeam: true, awayTeam: true, events: scoringEvents },
     });
     return matches.map((m) => ({
       ...toMatch(m),
+      score: scoreFrom(m),
       homeTeam: toTeam(m.homeTeam),
       awayTeam: toTeam(m.awayTeam),
     }));

@@ -22,9 +22,9 @@ import { useCanEdit } from '@/lib/org-store';
 import { byShirtNumber } from '@/lib/roster';
 import { splitNew, type SquadPlayer } from '@/lib/squad-list';
 import { EditTeamSheet, RosterEntrySheet } from '@/components/edit-sheets';
-import { FormStrip } from '@/components/form-strip';
 import { MatchCard } from '@/components/match-card';
 import { PasteSquad } from '@/components/paste-squad-sheet';
+import { SeasonRecord } from '@/components/season-record';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -125,7 +125,7 @@ function TeamProfile({ id }: { id: string }) {
   const team = teams?.find((t) => t.id === id);
   const { data: roster, isLoading, isError, error, refetch } = useRoster(id);
   const { data: players } = usePlayers();
-  const memberships = useTeamMemberships();
+  const { byPlayer } = useTeamMemberships();
   const add = useAddToRoster(id);
   const { data: seasonStats, isError: seasonFailed, refetch: refetchSeason } = useTeamStats(id);
   const { data: teamMatches, isError: matchesFailed, refetch: refetchMatches } = useTeamMatches(id);
@@ -152,11 +152,13 @@ function TeamProfile({ id }: { id: string }) {
   const options: SelectOption[] = (players ?? [])
     .filter((p) => !rosterIds.has(p.id))
     .map((p) => {
-      const others = (memberships.get(p.id) ?? []).filter((t) => t.id !== id);
+      const others = (byPlayer.get(p.id) ?? []).filter((t) => t.team.id !== id);
       return {
         value: p.id,
         label: p.name,
-        sublabel: others.length ? `On ${others.map((t) => t.name).join(' · ')}` : 'No team yet',
+        sublabel: others.length
+          ? `On ${others.map((t) => t.team.name).join(' · ')}`
+          : 'No team yet',
       };
     });
 
@@ -170,10 +172,11 @@ function TeamProfile({ id }: { id: string }) {
       <PageHeader title="Team" />
       <div className="space-y-4 px-4 py-2">
         <div className="flex items-center gap-4">
-          <span
-            className="h-12 w-2 shrink-0 rounded-full"
-            style={{ backgroundColor: (team?.colors as { primary: string })?.primary ?? '#888' }}
-          />
+          {team ? (
+            <Avatar src={team.logo} name={team.name} color={team.colors} shape="square" />
+          ) : (
+            <Skeleton className="h-12 w-12 shrink-0" />
+          )}
           <h1 className="font-display text-ink-1 min-w-0 flex-1 truncate text-2xl font-bold tracking-tight">
             {team?.name ?? 'Team'}
           </h1>
@@ -197,48 +200,20 @@ function TeamProfile({ id }: { id: string }) {
         )}
 
         {seasonStats && seasonStats.played > 0 && (
-          <Card className="p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-eyebrow text-ink-3">This season</p>
-              <FormStrip form={seasonStats.form} />
-            </div>
-            <div className="grid grid-cols-4 gap-2 text-center">
-              {[
-                ['Played', seasonStats.played],
-                ['Won', seasonStats.won],
-                ['Drawn', seasonStats.drawn],
-                ['Lost', seasonStats.lost],
-              ].map(([label, value]) => (
-                <div key={label as string}>
-                  <p className="font-display tabnums text-ink-1 text-xl font-bold">{value}</p>
-                  <p className="text-eyebrow text-ink-3">{label}</p>
-                </div>
-              ))}
-            </div>
-            <p className="text-ink-3 mt-3 text-center text-xs">
-              <span className="tabnums text-ink-2">{seasonStats.goalsFor}</span> scored ·{' '}
-              <span className="tabnums text-ink-2">{seasonStats.goalsAgainst}</span> conceded
-            </p>
-          </Card>
+          <SeasonRecord title="This season" stats={seasonStats} />
         )}
 
-        {/* Viewers read the squad; only scorers and owners change it. */}
-        {canEdit && (
-          <>
-            <Select
-              value=""
-              options={options}
-              placeholder="Add player to roster…"
-              emptyLabel={
-                players && players.length ? 'Everyone is already on this team' : 'No players yet'
-              }
-              aria-label="Add player to roster"
-              onChange={onAdd}
-            />
-
-            <NewPlayerForm teamId={id} />
-          </>
-        )}
+        <div className="flex items-baseline justify-between px-1">
+          <h2 className="text-eyebrow text-ink-3">
+            Squad
+            {roster && roster.length > 0 && <span className="opacity-60"> {roster.length}</span>}
+          </h2>
+          {canEdit && roster && roster.length > 0 && (
+            <a href="#add-players" className="text-brand -my-2 py-2 text-sm font-medium">
+              Add players
+            </a>
+          )}
+        </div>
 
         {isLoading ? (
           <div className="space-y-2">
@@ -249,7 +224,10 @@ function TeamProfile({ id }: { id: string }) {
         ) : isError && !roster ? (
           <QueryErrorState what="the roster" error={error} onRetry={() => refetch()} />
         ) : roster && roster.length === 0 ? (
-          <EmptyState title="Empty roster" hint="Add players above to build this team." />
+          <EmptyState
+            title="No players yet"
+            hint={canEdit ? 'Add the squad below, one by one or as a list.' : undefined}
+          />
         ) : (
           <div className="flex flex-col gap-2.5">
             {/* The row opens the player; the pencil beside it (a sibling, since a button
@@ -288,6 +266,30 @@ function TeamProfile({ id }: { id: string }) {
               );
             })}
           </div>
+        )}
+
+        {/* Viewers read the squad; only scorers and owners change it. */}
+        {canEdit && (
+          <section
+            id="add-players"
+            aria-labelledby="add-players-heading"
+            className="scroll-mt-24 space-y-4"
+          >
+            <h2 id="add-players-heading" className="text-eyebrow text-ink-3 px-1">
+              Add players
+            </h2>
+            <Select
+              value=""
+              options={options}
+              placeholder="Someone already at the club…"
+              emptyLabel={
+                players && players.length ? 'Everyone is already on this team' : 'No players yet'
+              }
+              aria-label="Add player to roster"
+              onChange={onAdd}
+            />
+            <NewPlayerForm teamId={id} />
+          </section>
         )}
 
         {fixtures.length > 0 && (

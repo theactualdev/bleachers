@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { kickoffParts } from '@/lib/kickoff';
+import { kickoffParts, matchDay } from '@/lib/kickoff';
 import { cn } from '@/lib/utils';
 
 /**
@@ -36,6 +36,17 @@ export function KickoffTime({
   ) : (
     <time dateTime={iso} className={className}>
       {parts.day}, {parts.time}
+    </time>
+  );
+}
+
+/** The day a match was played ("Sat 12 Dec"), written once on the phone for the same reason. */
+export function MatchDay({ iso, className }: { iso: string; className?: string }) {
+  const [day, setDay] = useState<string | null>(null);
+  useEffect(() => setDay(matchDay(iso)), [iso]);
+  return (
+    <time dateTime={iso} className={className}>
+      {day ?? '\u00a0'}
     </time>
   );
 }

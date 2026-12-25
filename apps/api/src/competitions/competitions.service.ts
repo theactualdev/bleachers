@@ -8,6 +8,7 @@ import type {
 import { computeStandings, getSportConfig, reduceMatch } from '@bleachers/sport-engine';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MembershipService } from '../orgs/membership.service.js';
+import { toPublicMatch } from '../common/public-match.js';
 import { toCompetition, toEvent } from '../common/serialize.js';
 
 @Injectable()
@@ -108,30 +109,7 @@ export class CompetitionsService {
       },
       standings: tableOf(completed),
       topScorers: await this.scorersOf(completed),
-      matches: matches.map((m) => {
-        const stats = reduceMatch(getSportConfig(m.sport), m.id, m.events.map(toEvent), m.statTier);
-        const team = (t: (typeof m)['homeTeam']) => ({
-          id: t.id,
-          name: t.name,
-          colors: t.colors,
-          logo: t.logo,
-        });
-        return {
-          id: m.id,
-          status: m.status,
-          scheduledAt: m.scheduledAt.toISOString(),
-          // The clock, so a row can say half time rather than paused.
-          sport: m.sport,
-          periodStartedAt: m.periodStartedAt?.toISOString() ?? null,
-          pausedElapsedMs: m.pausedElapsedMs,
-          currentPeriod: m.currentPeriod,
-          periodLengthMs: m.periodLengthMs,
-          homeTeam: team(m.homeTeam),
-          awayTeam: team(m.awayTeam),
-          homeScore: stats.score[0],
-          awayScore: stats.score[1],
-        };
-      }),
+      matches: matches.map(toPublicMatch),
     };
   }
 

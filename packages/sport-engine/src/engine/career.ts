@@ -13,7 +13,8 @@ import { derivedStatAllowed, tierAllows } from './reduce.js';
  * Aggregate a single player's career stats by folding all of their (non-voided) events across
  * matches. Totals are raw counts; averages are per-appearance. Derived stats recompute from the
  * summed tallies. Phase 1 assumes a single sport per call — multi-sport careers group by sport
- * upstream and call this once per sport.
+ * upstream and call this once per sport. Labels are the stats' full names, for readers who never
+ * see the scoring buttons.
  *
  * `advancedMatchIds` are the player's matches recorded at the ADVANCED tier, the only ones where
  * shots, saves and fouls are tapped. With none, those columns (and the ratios built on them) are
@@ -49,10 +50,10 @@ export function aggregatePlayerCareer(
     const def = eventTypeById.get(key);
     if (!def || !tierAllows(tier, def.tier)) continue;
     const total = tally[key] ?? 0;
-    totals.push({ key, label: def.shortLabel ?? def.label, value: total, format: 'int' });
+    totals.push({ key, label: def.label, value: total, format: 'int' });
     averages.push({
       key: `${key}_per_game`,
-      label: `${def.shortLabel ?? def.label}/game`,
+      label: def.label,
       value: Math.round((total / denom) * 100) / 100,
       format: 'decimal',
     });
