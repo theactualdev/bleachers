@@ -257,7 +257,7 @@ export class TeamsService {
     });
     if (!player) throw new NotFoundException('Player not found');
     if (player.organizationId !== orgId) {
-      throw new BadRequestException('Player must belong to the same organization');
+      throw new BadRequestException('That player belongs to another club');
     }
     const entry = await this.prisma.rosterEntry.upsert({
       where: { teamId_playerId: { teamId, playerId: input.playerId } },

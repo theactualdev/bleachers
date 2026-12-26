@@ -2,19 +2,24 @@
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Link2, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { Organization, OrgRole } from '@bleachers/types';
 import { AuthGate } from '@/components/auth-gate';
+import { InvitePeople } from '@/components/invite-people';
 import { PageHeader } from '@/components/page-header';
-import { apiDelete, apiGet, apiPatch, apiPost, ApiError } from '@/lib/api';
+import { RemoveMemberSheet } from '@/components/remove-member-sheet';
+import { ShareButton } from '@/components/share-button';
+import { apiGet, apiPatch, ApiError } from '@/lib/api';
 import { API_URL } from '@/lib/api-url';
 import { useMe } from '@/lib/hooks';
 import { useActiveOrgId } from '@/lib/org-store';
+import { ROLE_OPTIONS, roleLabel } from '@/lib/roles';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { CopyButton } from '@/components/ui/copy-button';
 import { ImagePicker } from '@/components/ui/image-picker';
 import { Input } from '@/components/ui/input';
-import { Select, type SelectOption } from '@/components/ui/select';
+import { Select } from '@/components/ui/select';
 import { Badge, EmptyState, Skeleton, Spinner } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
 
@@ -27,27 +32,6 @@ interface OrgMemberRow {
   user: { id: string; email: string | null; name: string | null; image: string | null };
 }
 
-interface OrgInviteRow {
-  id: string;
-  orgId: string;
-  token: string;
-  role: OrgRole;
-  createdById: string;
-  expiresAt: string;
-  revokedAt: string | null;
-  createdAt: string;
-}
-
-const ROLE_OPTIONS: SelectOption[] = [
-  { value: 'OWNER', label: 'Owner' },
-  { value: 'SCORER', label: 'Scorer' },
-  { value: 'VIEWER', label: 'Viewer' },
-];
-
-function roleLabel(role: OrgRole) {
-  return role.charAt(0) + role.slice(1).toLowerCase();
-}
-
 function errorMessage(e: unknown, fallback: string) {
   return e instanceof ApiError ? e.message : fallback;
 }
@@ -57,14 +41,6 @@ function useOrgMembers(orgId: string | null) {
   return useQuery({
     queryKey: ['org-members', orgId],
     queryFn: () => apiGet<OrgMemberRow[]>(`/api/orgs/${orgId}/members`),
-    enabled: !!orgId,
-  });
-}
-
-function useOrgInvites(orgId: string | null) {
-  return useQuery({
-    queryKey: ['org-invites', orgId],
-    queryFn: () => apiGet<OrgInviteRow[]>(`/api/orgs/${orgId}/invites`),
     enabled: !!orgId,
   });
 }
@@ -119,31 +95,6 @@ function Toggle({
   );
 }
 
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard permission denied — nothing else we can do here */
-    }
-  }
-  return (
-    <Button
-      type="button"
-      variant="glass"
-      size="icon"
-      onClick={copy}
-      aria-label="Copy link"
-      title={text}
-    >
-      {copied ? <Check className="text-live h-4 w-4" /> : <Copy className="h-4 w-4" />}
-    </Button>
-  );
-}
-
 function OrgSettingsScreen() {
   const { data: me } = useMe();
   const orgId = useActiveOrgId();
@@ -152,11 +103,6 @@ function OrgSettingsScreen() {
   const isOwner = active?.role === 'OWNER';
 
   const { data: members, isLoading: membersLoading, isError: membersError } = useOrgMembers(orgId);
-  const {
-    data: invites,
-    isLoading: invitesLoading,
-    isError: invitesError,
-  } = useOrgInvites(isOwner ? orgId : null);
   const { data: isPublic, isLoading: publicLoading } = usePublicStatus(
     isOwner ? active?.slug : undefined,
   );
@@ -204,25 +150,11 @@ function OrgSettingsScreen() {
     },
   });
 
-  const removeMember = useMutation({
-    mutationFn: (userId: string) => apiDelete(`/api/orgs/${orgId}/members/${userId}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['org-members', orgId] });
-      qc.invalidateQueries({ queryKey: ['me'] });
-    },
-  });
-
-  // ── Invites ──────────────────────────────────────────────────────────────
-  const [inviteRole, setInviteRole] = useState<OrgRole>('SCORER');
-  const createInvite = useMutation({
-    mutationFn: (role: OrgRole) => apiPost<OrgInviteRow>(`/api/orgs/${orgId}/invites`, { role }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['org-invites', orgId] }),
-  });
-
-  const revokeInvite = useMutation({
-    mutationFn: (inviteId: string) => apiPost(`/api/orgs/${orgId}/invites/${inviteId}/revoke`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['org-invites', orgId] }),
-  });
+  const owners = members?.filter((m) => m.role === 'OWNER').length ?? 0;
+  const [removing, setRemoving] = useState<{ userId: string; label: string; isMe: boolean } | null>(
+    null,
+  );
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   const loading = !me || !orgId || membersLoading;
 
@@ -242,7 +174,7 @@ function OrgSettingsScreen() {
               <CardHeader>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <CardTitle className="truncate">{active?.orgName ?? 'Organization'}</CardTitle>
+                    <CardTitle className="truncate">{active?.orgName ?? 'Your club'}</CardTitle>
                     <p className="text-ink-3 mt-1 text-xs">Your role</p>
                   </div>
                   {active && <Badge variant="outline">{roleLabel(active.role)}</Badge>}
@@ -253,7 +185,7 @@ function OrgSettingsScreen() {
             {isOwner && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Organization name</CardTitle>
+                  <CardTitle>Club name</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="flex items-center gap-3">
@@ -262,11 +194,11 @@ function OrgSettingsScreen() {
                       onChange={(url) => updateLogo.mutate(url)}
                       shape="square"
                     />
-                    <div className="flex flex-1 gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
                       <Input
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        aria-label="Organization name"
+                        aria-label="Club name"
                       />
                       <Button
                         onClick={() => renameOrg.mutate(name.trim())}
@@ -280,7 +212,7 @@ function OrgSettingsScreen() {
                   </div>
                   {renameOrg.isError && (
                     <p className="text-negative text-sm">
-                      {errorMessage(renameOrg.error, 'Could not rename the organization')}
+                      {errorMessage(renameOrg.error, 'Could not rename the club')}
                     </p>
                   )}
                   {updateLogo.isError && (
@@ -311,14 +243,21 @@ function OrgSettingsScreen() {
                   </div>
                 </CardHeader>
                 {displayPublic && active?.slug && (
-                  <CardContent className="flex items-center gap-2 pt-0">
-                    <div className="glass border-hairline text-ink-2 flex h-11 min-w-0 flex-1 items-center gap-2 truncate rounded-md border px-4 text-sm">
-                      <Link2 className="text-ink-3 h-4 w-4 shrink-0" />
-                      <span className="truncate">
-                        {origin}/o/{active.slug}
-                      </span>
+                  <CardContent className="space-y-3 pt-0">
+                    <p className="text-ink-2 select-all break-all text-sm">
+                      {origin}/o/{active.slug}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <ShareButton
+                        path={`/o/${active.slug}`}
+                        title={active.orgName}
+                        text={`Results, fixtures and teams for ${active.orgName}, on Bleachers.`}
+                        label="Share page"
+                        variant="glass"
+                        className="flex-1"
+                      />
+                      <CopyButton text={`${origin}/o/${active.slug}`} />
                     </div>
-                    <CopyButton text={`${origin}/o/${active.slug}`} />
                   </CardContent>
                 )}
                 {togglePublic.isError && (
@@ -342,28 +281,33 @@ function OrgSettingsScreen() {
                   <EmptyState title="No members yet" />
                 ) : (
                   members?.map((m) => {
-                    const label = m.user.name ?? m.user.email ?? 'Member';
-                    const pendingRemove =
-                      removeMember.isPending && removeMember.variables === m.userId;
+                    // Blank, not missing, for anyone who signed up with an email address.
+                    const label = m.user.name?.trim() || m.user.email || 'Member';
+                    const isMe = m.userId === me?.id;
+                    // The API won't let a club lose its last owner, so neither way out is offered.
+                    const onlyOwner = m.role === 'OWNER' && owners === 1;
                     return (
                       <div
                         key={m.id}
-                        className={cn(
-                          'border-hairline flex items-center gap-3 border-b pb-2 last:border-b-0 last:pb-0',
-                          pendingRemove && 'opacity-50',
-                        )}
+                        className="border-hairline flex flex-wrap items-center gap-3 border-b pb-3 last:border-b-0 last:pb-0"
                       >
                         <div className="glass font-display text-ink-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">
                           {label.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="text-ink-1 truncate text-sm font-semibold">{label}</p>
-                          {m.user.email && m.user.name && (
-                            <p className="text-ink-3 truncate text-xs">{m.user.email}</p>
+                          {isMe ? (
+                            <p className="text-ink-3 text-xs">You</p>
+                          ) : (
+                            m.user.email &&
+                            m.user.email !== label && (
+                              <p className="text-ink-3 truncate text-xs">{m.user.email}</p>
+                            )
                           )}
                         </div>
-                        {isOwner ? (
-                          <div className="flex shrink-0 items-center gap-2">
+                        {isOwner && !onlyOwner ? (
+                          // On a line of their own on a phone, or there’s no room for the name.
+                          <div className="flex w-full items-center gap-2 pl-12 sm:w-auto sm:pl-0">
                             <Select
                               value={m.role}
                               options={ROLE_OPTIONS}
@@ -371,14 +315,16 @@ function OrgSettingsScreen() {
                               onChange={(role) =>
                                 changeRole.mutate({ userId: m.userId, role: role as OrgRole })
                               }
-                              className="w-32"
+                              className="flex-1 sm:w-32 sm:flex-none"
                             />
                             <Button
                               variant="ghost"
                               size="icon"
-                              aria-label={`Remove ${label}`}
-                              disabled={pendingRemove}
-                              onClick={() => removeMember.mutate(m.userId)}
+                              aria-label={isMe ? 'Leave this club' : `Remove ${label}`}
+                              onClick={() => {
+                                setRemoving({ userId: m.userId, label, isMe });
+                                setConfirmingRemoval(true);
+                              }}
                             >
                               <Trash2 className="text-negative h-4 w-4" />
                             </Button>
@@ -392,98 +338,32 @@ function OrgSettingsScreen() {
                     );
                   })
                 )}
-                {(changeRole.isError || removeMember.isError) && (
+                {isOwner && owners === 1 && (members?.length ?? 0) > 1 && (
+                  <p className="text-ink-3 text-xs">Make someone else an owner before you leave.</p>
+                )}
+                {changeRole.isError && (
                   <p className="text-negative text-sm">
-                    {errorMessage(
-                      changeRole.error ?? removeMember.error,
-                      'Could not update member',
-                    )}
+                    {errorMessage(changeRole.error, 'Could not update member')}
                   </p>
                 )}
               </CardContent>
             </Card>
 
-            {isOwner && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Invite people</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-0">
-                  <div className="flex gap-2">
-                    <Select
-                      value={inviteRole}
-                      options={ROLE_OPTIONS}
-                      aria-label="Invite role"
-                      onChange={(role) => setInviteRole(role as OrgRole)}
-                      className="flex-1"
-                    />
-                    <Button
-                      onClick={() => createInvite.mutate(inviteRole)}
-                      disabled={createInvite.isPending}
-                    >
-                      {createInvite.isPending ? <Spinner /> : 'Create invite link'}
-                    </Button>
-                  </div>
-                  {createInvite.isError && (
-                    <p className="text-negative text-sm">
-                      {errorMessage(createInvite.error, 'Could not create invite')}
-                    </p>
-                  )}
-
-                  {invitesLoading ? (
-                    <Skeleton className="h-11 w-full" />
-                  ) : invitesError ? (
-                    <p className="text-negative text-sm">Could not load invites.</p>
-                  ) : (
-                    invites &&
-                    invites.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        {invites.map((inv) => {
-                          const url = `${origin}/join/${inv.token}`;
-                          const pendingRevoke =
-                            revokeInvite.isPending && revokeInvite.variables === inv.id;
-                          return (
-                            <div
-                              key={inv.id}
-                              className={cn(
-                                'flex items-center gap-2',
-                                pendingRevoke && 'opacity-50',
-                              )}
-                            >
-                              <div className="glass border-hairline text-ink-2 flex h-11 min-w-0 flex-1 items-center gap-2 truncate rounded-md border px-4 text-sm">
-                                <span className="truncate">{url}</span>
-                              </div>
-                              <Badge variant="outline" className="shrink-0">
-                                {roleLabel(inv.role)}
-                              </Badge>
-                              <CopyButton text={url} />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label="Revoke invite"
-                                disabled={pendingRevoke}
-                                onClick={() => revokeInvite.mutate(inv.id)}
-                              >
-                                <Trash2 className="text-negative h-4 w-4" />
-                              </Button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )
-                  )}
-                  {revokeInvite.isError && (
-                    <p className="text-negative text-sm">
-                      {errorMessage(revokeInvite.error, 'Could not revoke invite')}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
+            {isOwner && active && (
+              <InvitePeople key={active.orgId} orgId={active.orgId} club={active.orgName} />
             )}
           </>
         )}
       </div>
+      {orgId && active && (
+        <RemoveMemberSheet
+          orgId={orgId}
+          club={active.orgName}
+          member={removing}
+          open={confirmingRemoval}
+          onClose={() => setConfirmingRemoval(false)}
+        />
+      )}
     </>
   );
 }

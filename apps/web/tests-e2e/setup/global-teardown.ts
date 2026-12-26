@@ -8,10 +8,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 loadEnv({ path: path.resolve(__dirname, '../../../api/.env') });
 
-// One per fresh user auth.setup.ts signs in (the wizard's, the editor's and the viewer's).
-const META_FILES = ['user-meta.json', 'editor-meta.json', 'viewer-meta.json'].map((f) =>
-  path.resolve(__dirname, '../.auth', f),
-);
+// One per fresh user auth.setup.ts signs in (the wizard's, the editor's, the viewer's and the owner's).
+const META_FILES = [
+  'user-meta.json',
+  'editor-meta.json',
+  'viewer-meta.json',
+  'owner-meta.json',
+].map((f) => path.resolve(__dirname, '../.auth', f));
 
 async function withRetry<T>(fn: () => Promise<T>, attempts = 6): Promise<T> {
   let lastError: unknown;

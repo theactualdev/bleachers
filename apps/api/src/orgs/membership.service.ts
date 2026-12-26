@@ -22,10 +22,10 @@ export class MembershipService {
       where: { id: orgId },
       select: { id: true },
     });
-    if (!org) throw new NotFoundException('Organization not found');
+    if (!org) throw new NotFoundException('Club not found');
     const role = await this.roleOf(userId, orgId);
     if (!role || ROLE_ORDER[role] < ROLE_ORDER[minRole]) {
-      throw new ForbiddenException('You do not have permission in this organization');
+      throw new ForbiddenException('You don’t have permission to do that in this club');
     }
   }
 }

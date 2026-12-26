@@ -12,7 +12,6 @@ import { CodeInput } from '@/components/ui/code-input';
 import { Input, Label } from '@/components/ui/input';
 import { Logo } from '@/components/ui/logo';
 import { Spinner } from '@/components/ui/misc';
-import { API_URL } from '@/lib/api';
 import { readableAuthError } from '@/lib/auth-error';
 
 /**
@@ -297,7 +296,6 @@ function LoginInner() {
           )}
         </CardContent>
       </Card>
-      <p className="text-ink-3 text-[11px]">API: {API_URL}</p>
     </div>
   );
 }

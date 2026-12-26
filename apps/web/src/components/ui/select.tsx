@@ -1,8 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
+import { PopupMenu } from '@/components/ui/popup-menu';
 import { cn } from '@/lib/utils';
 
 export interface SelectOption {
@@ -13,8 +13,8 @@ export interface SelectOption {
 }
 
 /**
- * A glass, theme-aware dropdown that replaces the native <select> so options can
- * carry subtext and match the design system. Closes on outside-click and Escape.
+ * A theme-aware dropdown that replaces the native <select> so options can carry
+ * subtext and match the design system. `PopupMenu` handles opening and closing.
  * Pass `value=""` to use it as an action menu (the trigger keeps the placeholder).
  */
 export function Select({
@@ -37,28 +37,13 @@ export function Select({
   'aria-label'?: string;
 }) {
   const [open, setOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
   const selected = options.find((o) => o.value === value);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
   return (
-    <div ref={ref} className={cn('relative', className)}>
+    <div className={cn('relative', className)}>
       <button
+        ref={buttonRef}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}
@@ -78,45 +63,37 @@ export function Select({
         />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            role="listbox"
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 34 }}
-            className="glass-strong rim absolute z-50 mt-2 max-h-64 w-full origin-top overflow-auto rounded-md p-1.5"
-          >
-            {options.length === 0 ? (
-              <li className="text-ink-3 px-3 py-2.5 text-sm">{emptyLabel}</li>
-            ) : (
-              options.map((o) => (
-                <li key={o.value} role="option" aria-selected={value === o.value}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(o.value);
-                      setOpen(false);
-                    }}
-                    className="hover:bg-glass flex w-full items-center justify-between gap-2 rounded-sm px-3 py-2 text-left transition-colors"
-                  >
-                    <span className="min-w-0">
-                      <span className="text-ink-1 block truncate text-sm font-medium">
-                        {o.label}
-                      </span>
-                      {o.sublabel && (
-                        <span className="text-ink-3 block truncate text-xs">{o.sublabel}</span>
-                      )}
-                    </span>
-                    {value === o.value && <Check className="text-brand h-4 w-4 shrink-0" />}
-                  </button>
-                </li>
-              ))
-            )}
-          </motion.ul>
+      <PopupMenu open={open} onClose={() => setOpen(false)} anchorRef={buttonRef}>
+        {options.length === 0 ? (
+          <p className="text-ink-3 px-3 py-2.5 text-sm">{emptyLabel}</p>
+        ) : (
+          <ul role="listbox" aria-label={ariaLabel}>
+            {options.map((o) => (
+              <li key={o.value} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === o.value}
+                  onClick={() => {
+                    onChange(o.value);
+                    setOpen(false);
+                    buttonRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="hover:bg-glass focus-visible:bg-glass flex w-full items-center justify-between gap-2 rounded-sm px-3 py-2.5 text-left transition-colors focus:outline-none"
+                >
+                  <span className="min-w-0">
+                    <span className="text-ink-1 block truncate text-sm font-medium">{o.label}</span>
+                    {o.sublabel && (
+                      <span className="text-ink-3 block truncate text-xs">{o.sublabel}</span>
+                    )}
+                  </span>
+                  {value === o.value && <Check className="text-brand h-4 w-4 shrink-0" />}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-      </AnimatePresence>
+      </PopupMenu>
     </div>
   );
 }

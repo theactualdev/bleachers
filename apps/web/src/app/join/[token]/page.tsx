@@ -1,24 +1,24 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
-import type { OrgRole } from '@bleachers/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { InvitePreview, OrgRole } from '@bleachers/types';
 import { API_URL } from '@/lib/api-url';
 import { apiPost, ApiError } from '@/lib/api';
 import { useSession } from '@/lib/auth-client';
+import { inviteProblem } from '@/lib/invite';
 import { useOrgStore } from '@/lib/org-store';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Logo } from '@/components/ui/logo';
 import { Skeleton, Spinner } from '@/components/ui/misc';
+import { cn } from '@/lib/utils';
 
-type Preview = { valid: false } | { valid: true; orgName: string; role: OrgRole };
 type AcceptResult = { orgId: string; role: OrgRole; alreadyMember: boolean };
 
 function JoinScreen({ token }: { token: string }) {
-  const [preview, setPreview] = useState<Preview | null>(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
   const { data: session, isPending } = useSession();
@@ -26,20 +26,22 @@ function JoinScreen({ token }: { token: string }) {
   const qc = useQueryClient();
   const router = useRouter();
 
-  useEffect(() => {
-    let active = true;
-    fetch(`${API_URL}/api/invites/${token}`)
-      .then((res) => res.json())
-      .then((data: Preview) => {
-        if (active) setPreview(data);
-      })
-      .catch(() => {
-        if (active) setPreview({ valid: false });
-      });
-    return () => {
-      active = false;
-    };
-  }, [token]);
+  // Only the server's own answer says an invite is dead: no signal, or a server that's down, says
+  // nothing about it.
+  const {
+    data: preview,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: ['invite', token],
+    queryFn: async () => {
+      const res = await fetch(`${API_URL}/api/invites/${encodeURIComponent(token)}`);
+      if (!res.ok) throw new Error(`Invite check failed (${res.status})`);
+      return (await res.json()) as InvitePreview;
+    },
+    // It may have been cancelled since it was last opened.
+    staleTime: 0,
+  });
 
   async function join() {
     setJoining(true);
@@ -50,12 +52,14 @@ function JoinScreen({ token }: { token: string }) {
       await qc.invalidateQueries({ queryKey: ['me'] });
       router.replace('/');
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not join this organization');
+      setError(
+        e instanceof ApiError ? e.message : 'Couldn’t join. Check your signal and try again.',
+      );
       setJoining(false);
     }
   }
 
-  const loading = preview === null || isPending;
+  const loading = isPending || (!preview && isFetching);
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
@@ -74,10 +78,21 @@ function JoinScreen({ token }: { token: string }) {
               <Skeleton className="mx-auto h-7 w-4/5" />
               <Skeleton className="h-11 w-full" />
             </div>
+          ) : !preview ? (
+            <Message
+              title="Couldn’t check this invite"
+              hint="Check your signal and try again. The invite may still be good."
+            >
+              <Button className="w-full" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </Message>
           ) : !preview.valid ? (
-            <p className="text-ink-1 py-4 text-center font-semibold">
-              This invite link is no longer valid
-            </p>
+            <Message {...inviteProblem(preview.reason)}>
+              <Link href="/" className={cn(buttonVariants({ variant: 'glass' }), 'w-full')}>
+                Go to Bleachers
+              </Link>
+            </Message>
           ) : !session ? (
             <>
               <div className="text-center">
@@ -108,6 +123,27 @@ function JoinScreen({ token }: { token: string }) {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** In place of an invite: what's wrong, what to do about it, and a button that does it. */
+function Message({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-5 text-center">
+      <div className="space-y-1.5">
+        <h2 className="text-ink-1 text-lg font-semibold">{title}</h2>
+        <p className="text-ink-2 text-sm leading-relaxed">{hint}</p>
+      </div>
+      {children}
     </div>
   );
 }

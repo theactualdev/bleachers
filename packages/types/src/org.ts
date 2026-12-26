@@ -40,5 +40,12 @@ export type UpdateOrgInput = z.infer<typeof UpdateOrgSchema>;
 export const CreateInviteSchema = z.object({ role: OrgRoleSchema });
 export type CreateInviteInput = z.infer<typeof CreateInviteSchema>;
 
+/** Why an invite link no longer lets anyone in. */
+export type InviteProblem = 'CANCELLED' | 'EXPIRED' | 'UNKNOWN';
+
+/** GET /api/invites/:token, what the join page shows before anyone signs in. */
+export type InvitePreview =
+  { valid: true; orgName: string; role: OrgRole } | { valid: false; reason: InviteProblem };
+
 export const UpdateMemberRoleSchema = z.object({ role: OrgRoleSchema });
 export type UpdateMemberRoleInput = z.infer<typeof UpdateMemberRoleSchema>;

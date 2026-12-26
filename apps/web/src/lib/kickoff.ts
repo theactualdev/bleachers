@@ -55,15 +55,20 @@ export function kickoffParts(
   if (dayIn(at, timeZone) === dayIn(now, timeZone)) return { day: 'Today', time };
   if (dayIn(at, timeZone) === dayIn(tomorrow, timeZone)) return { day: 'Tomorrow', time };
 
+  return { day: calendarDay(iso, { timeZone }), time };
+}
+
+/** "Sun 27 Dec", whenever it's read: never "Today", which is wrong by tomorrow in a message. */
+export function calendarDay(iso: string, { timeZone }: Pick<KickoffOptions, 'timeZone'> = {}) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
-  }).formatToParts(at);
+  }).formatToParts(new Date(iso));
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((p) => p.type === type)?.value ?? '';
-  return { day: `${part('weekday')} ${part('day')} ${part('month')}`, time };
+  return `${part('weekday')} ${part('day')} ${part('month')}`;
 }
 
 /**

@@ -2,20 +2,21 @@
 
 import Link from 'next/link';
 import * as React from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, LogOut, Settings } from 'lucide-react';
 import type { MembershipInfo } from '@bleachers/types';
 import { signOut, useSession } from '@/lib/auth-client';
 import { useMe } from '@/lib/hooks';
 import { useActiveOrgId, useOrgStore } from '@/lib/org-store';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { PopupMenu } from '@/components/ui/popup-menu';
+import { roleLabel } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 
 /**
  * Sticky glass header. `eyebrow` sets the small tracked label above the title;
  * `title` uses the condensed display face for athletic presence. When the
- * signed-in user belongs to more than one organization, the eyebrow slot
- * becomes an org switcher instead of static text. Club settings (invites, logo,
+ * signed-in user belongs to more than one club, the eyebrow slot becomes a
+ * switcher between them instead of static text. Club settings (invites, logo,
  * the public page) are always one tap away, for a club of one as much as for many.
  */
 export function PageHeader({
@@ -82,7 +83,7 @@ export function PageHeader({
   );
 }
 
-/** Reuses the glass listbox styling from `ui/select.tsx` for visual consistency. */
+/** The club's name, as the button that switches to another of the user's clubs. */
 function OrgSwitcher({
   memberships,
   activeOrgId,
@@ -95,85 +96,58 @@ function OrgSwitcher({
   onSelect: (orgId: string) => void;
 }) {
   const [open, setOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
   const active = memberships.find((m) => m.orgId === activeOrgId);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
   return (
-    <div ref={ref} className="relative -ml-0.5">
+    <div className="-ml-0.5">
       <button
+        ref={buttonRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="Switch organization"
+        aria-label="Switch club"
         onClick={() => setOpen((o) => !o)}
         className="text-eyebrow text-ink-3 hover:text-ink-1 ease-spring flex items-center gap-1 rounded-sm px-0.5 transition-colors duration-200"
       >
-        <span className="truncate">{active?.orgName ?? fallback ?? 'Select organization'}</span>
+        <span className="truncate">{active?.orgName ?? fallback ?? 'Choose a club'}</span>
         <ChevronDown
           className={cn('h-3 w-3 shrink-0 transition-transform duration-200', open && 'rotate-180')}
         />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            role="listbox"
-            initial={{ opacity: 0, y: -6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 500, damping: 34 }}
-            className="glass-strong rim absolute z-50 mt-2 max-h-64 w-60 origin-top-left overflow-auto rounded-md p-1.5"
-          >
-            {memberships.map((m) => (
-              <li key={m.orgId} role="option" aria-selected={m.orgId === activeOrgId}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelect(m.orgId);
-                    setOpen(false);
-                  }}
-                  className="hover:bg-glass flex w-full items-center justify-between gap-2 rounded-sm px-3 py-2 text-left transition-colors"
-                >
-                  <span className="min-w-0">
-                    <span className="text-ink-1 block truncate text-sm font-medium">
-                      {m.orgName}
-                    </span>
-                    <span className="text-ink-3 block truncate text-xs capitalize">
-                      {m.role.toLowerCase()}
-                    </span>
-                  </span>
-                  {m.orgId === activeOrgId && <Check className="text-brand h-4 w-4 shrink-0" />}
-                </button>
-              </li>
-            ))}
-            <li role="option" aria-selected={false}>
-              <Link
-                href="/org"
-                onClick={() => setOpen(false)}
-                className="hover:bg-glass text-ink-2 mt-0.5 block truncate rounded-sm border-t border-white/10 px-3 py-2 text-left text-sm transition-colors"
+      <PopupMenu open={open} onClose={() => setOpen(false)} anchorRef={buttonRef} width={240}>
+        <ul role="listbox" aria-label="Your clubs">
+          {memberships.map((m) => (
+            <li key={m.orgId} role="presentation">
+              <button
+                type="button"
+                role="option"
+                aria-selected={m.orgId === activeOrgId}
+                onClick={() => {
+                  onSelect(m.orgId);
+                  setOpen(false);
+                  buttonRef.current?.focus({ preventScroll: true });
+                }}
+                className="hover:bg-glass focus-visible:bg-glass flex w-full items-center justify-between gap-2 rounded-sm px-3 py-2.5 text-left transition-colors focus:outline-none"
               >
-                Org settings
-              </Link>
+                <span className="min-w-0">
+                  <span className="text-ink-1 block truncate text-sm font-medium">{m.orgName}</span>
+                  <span className="text-ink-3 block truncate text-xs">{roleLabel(m.role)}</span>
+                </span>
+                {m.orgId === activeOrgId && <Check className="text-brand h-4 w-4 shrink-0" />}
+              </button>
             </li>
-          </motion.ul>
-        )}
-      </AnimatePresence>
+          ))}
+        </ul>
+        <Link
+          href="/org"
+          onClick={() => setOpen(false)}
+          className="hover:bg-glass text-ink-2 border-hairline mt-1 block truncate border-t px-3 py-2.5 text-left text-sm transition-colors"
+        >
+          Club settings
+        </Link>
+      </PopupMenu>
     </div>
   );
 }

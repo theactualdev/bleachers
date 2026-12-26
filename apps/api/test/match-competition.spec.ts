@@ -88,7 +88,7 @@ describe('MatchesService competition guard', () => {
 
   it('create rejects a competition from another org', async () => {
     await expect(create(FOREIGN_LEAGUE)).rejects.toThrow(
-      'Competition must belong to the active organization',
+      'That competition belongs to another club',
     );
   });
 
@@ -107,7 +107,7 @@ describe('MatchesService competition guard', () => {
   it('update rejects moving a match into another org’s competition', async () => {
     await expect(
       service.update('u1', stored.id, { competitionId: FOREIGN_LEAGUE }),
-    ).rejects.toThrow('Competition must belong to the active organization');
+    ).rejects.toThrow('That competition belongs to another club');
     expect(stored.competitionId).toBeNull();
   });
 

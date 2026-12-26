@@ -49,7 +49,7 @@ export class MatchesService {
       select: { organizationId: true, sport: true },
     });
     if (!competition || competition.organizationId !== orgId) {
-      throw new BadRequestException('Competition must belong to the active organization');
+      throw new BadRequestException('That competition belongs to another club');
     }
     if (competition.sport !== sport) {
       throw new BadRequestException('Competition must be for the same sport as the match');
@@ -114,7 +114,7 @@ export class MatchesService {
     ]);
     if (!homeTeam || !awayTeam) throw new BadRequestException('Both teams must exist');
     if (homeTeam.organizationId !== orgId || awayTeam.organizationId !== orgId) {
-      throw new BadRequestException('Both teams must belong to the active organization');
+      throw new BadRequestException('Both teams must belong to this club');
     }
     if (homeTeam.sport !== input.sport || awayTeam.sport !== input.sport) {
       throw new BadRequestException('Both teams must match the selected sport');
@@ -130,7 +130,7 @@ export class MatchesService {
         where: { id: { in: lineupPlayerIds }, organizationId: orgId },
       });
       if (owned !== lineupPlayerIds.length) {
-        throw new BadRequestException('All lineup players must belong to the active organization');
+        throw new BadRequestException('Everyone in the lineup must belong to this club');
       }
     }
 

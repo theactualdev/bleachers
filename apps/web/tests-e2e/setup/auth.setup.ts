@@ -23,6 +23,9 @@ export const EDITOR_META_FILE = path.join(AUTH_DIR, 'editor-meta.json');
 /** A third, who the live spec invites into the editor's club as a VIEWER. */
 export const VIEWER_STATE_FILE = path.join(AUTH_DIR, 'viewer.json');
 export const VIEWER_META_FILE = path.join(AUTH_DIR, 'viewer-meta.json');
+/** A fourth, who the settings spec has run several clubs: the others' accounts stay as they are. */
+export const OWNER_STATE_FILE = path.join(AUTH_DIR, 'owner.json');
+export const OWNER_META_FILE = path.join(AUTH_DIR, 'owner-meta.json');
 
 /**
  * The hosted auth admin API can return transient errors — mirrors
@@ -107,4 +110,8 @@ setup('authenticate a fresh e2e editor', () =>
 
 setup('authenticate a fresh e2e viewer', () =>
   signInFreshUser('viewer', VIEWER_STATE_FILE, VIEWER_META_FILE),
+);
+
+setup('authenticate a fresh e2e owner', () =>
+  signInFreshUser('owner', OWNER_STATE_FILE, OWNER_META_FILE),
 );

@@ -5,7 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import type { CreateOrgInput, OrgRole, UpdateOrgInput } from '@bleachers/types';
+import type {
+  CreateOrgInput,
+  InvitePreview,
+  InviteProblem,
+  OrgRole,
+  UpdateOrgInput,
+} from '@bleachers/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   comingUp,
@@ -17,6 +23,13 @@ import { MembershipService } from './membership.service.js';
 import { makeSlug } from './slug.js';
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Said to someone whose invite stopped working between opening its link and joining. */
+const INVITE_PROBLEMS: Record<InviteProblem, string> = {
+  CANCELLED: 'This invite was cancelled. Ask whoever sent it for a new one.',
+  EXPIRED: 'This invite has expired. Ask whoever sent it for a new one.',
+  UNKNOWN: 'This invite link doesn’t work. Ask whoever sent it for a new one.',
+};
 
 @Injectable()
 export class OrgsService {
@@ -49,11 +62,18 @@ export class OrgsService {
 
   async listMembers(userId: string, orgId: string) {
     await this.members.assertMember(userId, orgId, 'VIEWER');
-    return this.prisma.orgMembership.findMany({
+    const rows = await this.prisma.orgMembership.findMany({
       where: { orgId },
       include: { user: { select: { id: true, email: true, name: true, image: true } } },
       orderBy: { createdAt: 'asc' },
     });
+    if ((await this.members.roleOf(userId, orgId)) === 'OWNER') return rows;
+    // An owner has to know exactly who's in; other parents don't get their addresses. Someone who
+    // gave no name goes by the first part of theirs.
+    return rows.map((m) => ({
+      ...m,
+      user: { ...m.user, name: m.user.name || m.user.email.split('@')[0]!, email: null },
+    }));
   }
 
   async changeRole(userId: string, orgId: string, targetUserId: string, role: OrgRole) {
@@ -63,11 +83,11 @@ export class OrgsService {
         const target = await tx.orgMembership.findUnique({
           where: { orgId_userId: { orgId, userId: targetUserId } },
         });
-        if (!target) throw new NotFoundException('Membership not found');
+        if (!target) throw new NotFoundException('That person isn’t in this club');
         if (target.role === 'OWNER' && role !== 'OWNER') {
           const owners = await tx.orgMembership.count({ where: { orgId, role: 'OWNER' } });
           if (owners <= 1) {
-            throw new BadRequestException('An organization must keep at least one owner');
+            throw new BadRequestException('A club must keep at least one owner');
           }
         }
         return tx.orgMembership.update({
@@ -88,11 +108,11 @@ export class OrgsService {
         const target = await tx.orgMembership.findUnique({
           where: { orgId_userId: { orgId, userId: targetUserId } },
         });
-        if (!target) throw new NotFoundException('Membership not found');
+        if (!target) throw new NotFoundException('That person isn’t in this club');
         if (target.role === 'OWNER') {
           const owners = await tx.orgMembership.count({ where: { orgId, role: 'OWNER' } });
           if (owners <= 1) {
-            throw new BadRequestException('An organization must keep at least one owner');
+            throw new BadRequestException('A club must keep at least one owner');
           }
         }
         await tx.orgMembership.delete({
@@ -128,32 +148,37 @@ export class OrgsService {
 
   async revokeInvite(userId: string, orgId: string, inviteId: string) {
     await this.members.assertMember(userId, orgId, 'OWNER');
-    await this.prisma.orgInvite.update({
-      where: { id: inviteId },
+    // The club too: owning one club is no say over another's invites.
+    const { count } = await this.prisma.orgInvite.updateMany({
+      where: { id: inviteId, orgId },
       data: { revokedAt: new Date() },
     });
+    if (count === 0) throw new NotFoundException('Invite not found');
     return { revoked: true };
   }
 
-  private async validInvite(token: string) {
+  /** The invite a link is for, or why the link lets nobody in. */
+  private async findInvite(token: string) {
     const invite = await this.prisma.orgInvite.findUnique({
       where: { token },
       include: { org: { select: { id: true, name: true } } },
     });
-    if (!invite || invite.revokedAt || invite.expiresAt < new Date()) return null;
-    return invite;
+    if (!invite) return { problem: 'UNKNOWN' as const };
+    if (invite.revokedAt) return { problem: 'CANCELLED' as const };
+    if (invite.expiresAt < new Date()) return { problem: 'EXPIRED' as const };
+    return { invite };
   }
 
   /** Public preview for the join page. */
-  async invitePreview(token: string) {
-    const invite = await this.validInvite(token);
-    if (!invite) return { valid: false as const };
-    return { valid: true as const, orgName: invite.org.name, role: invite.role };
+  async invitePreview(token: string): Promise<InvitePreview> {
+    const { invite, problem } = await this.findInvite(token);
+    if (!invite) return { valid: false, reason: problem };
+    return { valid: true, orgName: invite.org.name, role: invite.role };
   }
 
   async acceptInvite(userId: string, token: string) {
-    const invite = await this.validInvite(token);
-    if (!invite) throw new ForbiddenException('This invite link is no longer valid');
+    const { invite, problem } = await this.findInvite(token);
+    if (!invite) throw new ForbiddenException(INVITE_PROBLEMS[problem]);
     const existing = await this.prisma.orgMembership.findUnique({
       where: { orgId_userId: { orgId: invite.orgId, userId } },
     });
@@ -167,7 +192,7 @@ export class OrgsService {
   /** Public org profile: 404 unless isPublic. */
   async publicProfile(slug: string) {
     const org = await this.prisma.organization.findUnique({ where: { slug } });
-    if (!org || !org.isPublic) throw new NotFoundException('Organization not found');
+    if (!org || !org.isPublic) throw new NotFoundException('Club not found');
     const teams = await this.prisma.team.findMany({
       where: { organizationId: org.id },
       orderBy: { name: 'asc' },

@@ -34,7 +34,7 @@ function Loading({ label }: { label: string }) {
 
 /**
  * Client-side guard for app pages. Redirects to /login when there is no session,
- * and holds until the active organization is resolved.
+ * and holds until the active club is resolved.
  *
  * That second part matters: every org-scoped query is `enabled: !!orgId`, and a
  * disabled query reports `isLoading: false` with no data — so without this gate
@@ -65,8 +65,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
         <QueryErrorState
-          what="your organization"
-          error={new Error('This account has no organization yet.')}
+          what="your club"
+          error={new Error('This account isn’t in a club yet.')}
           onRetry={() => refetch()}
         />
       </div>

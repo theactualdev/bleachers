@@ -12,6 +12,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const EDITOR_STATE = path.resolve(__dirname, '../.auth/editor.json');
 /** Another fresh user, with nothing but their own club until a spec invites them into another. */
 export const VIEWER_STATE = path.resolve(__dirname, '../.auth/viewer.json');
+/** The settings spec's own fresh user, who starts a new club for each test. */
+export const OWNER_STATE = path.resolve(__dirname, '../.auth/owner.json');
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export interface RosterRow {

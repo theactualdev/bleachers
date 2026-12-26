@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { OrgsService } from '../src/orgs/orgs.service';
 import { MembershipService } from '../src/orgs/membership.service';
@@ -61,11 +61,41 @@ describe('Organizations (integration)', () => {
     );
   });
 
+  it('only an owner sees members’ email addresses; the rest still see who they are', async () => {
+    // Test users sign up by email and give no name, like most people here.
+    const { email } = await prisma.profile.findUniqueOrThrow({ where: { id: ownerId } });
+    const seenBy = async (id: string) =>
+      (await orgs.listMembers(id, orgId)).find((m) => m.userId === ownerId)!.user;
+    expect((await seenBy(ownerId)).email).toBe(email);
+    expect(await seenBy(joinerId)).toMatchObject({ email: null, name: email.split('@')[0] });
+  });
+
   it('revoked invites stop working', async () => {
     const invite = await orgs.createInvite(ownerId, orgId, 'VIEWER');
     await orgs.revokeInvite(ownerId, orgId, invite.id);
     await expect(orgs.acceptInvite(joinerId, invite.token)).rejects.toThrow(ForbiddenException);
-    expect(await orgs.invitePreview(invite.token)).toEqual({ valid: false });
+    expect(await orgs.invitePreview(invite.token)).toEqual({ valid: false, reason: 'CANCELLED' });
+  });
+
+  it('a link that no longer works says why', async () => {
+    const invite = await orgs.createInvite(ownerId, orgId, 'VIEWER');
+    expect(await orgs.invitePreview(invite.token)).toMatchObject({ valid: true, role: 'VIEWER' });
+    await prisma.orgInvite.update({
+      where: { id: invite.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    expect(await orgs.invitePreview(invite.token)).toEqual({ valid: false, reason: 'EXPIRED' });
+    await expect(orgs.acceptInvite(joinerId, invite.token)).rejects.toThrow('has expired');
+    expect(await orgs.invitePreview('never-made')).toEqual({ valid: false, reason: 'UNKNOWN' });
+  });
+
+  it('an owner can’t cancel another club’s invite', async () => {
+    const invite = await orgs.createInvite(ownerId, orgId, 'VIEWER');
+    const elsewhere = await getPersonalOrg(joinerId);
+    await expect(orgs.revokeInvite(joinerId, elsewhere, invite.id)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(await orgs.invitePreview(invite.token)).toMatchObject({ valid: true });
   });
 
   it('the last owner cannot leave or be demoted', async () => {

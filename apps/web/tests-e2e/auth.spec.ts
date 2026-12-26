@@ -6,6 +6,8 @@ test('unauthenticated users are redirected to login', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bleachers' })).toBeVisible();
   await expect(page.getByPlaceholder('you@example.com')).toBeVisible();
   await expect(page.getByRole('button', { name: /sign-in code/i })).toBeVisible();
+  // Nothing on it that's only for us.
+  await expect(page.getByText(/API:|https?:/)).toHaveCount(0);
 });
 
 test('an unknown address is refused and pointed at the waitlist', async ({ page }) => {
