@@ -24,6 +24,14 @@ async function signingKey(kid: string) {
   return { jwk, signIn };
 }
 
+/** Downloads that never finish, and take no notice of being told to stop. */
+const stuck = {
+  'before it’s answered': () => new Promise<Response>(() => {}),
+  'halfway through the answer': async () =>
+    new Response(new ReadableStream({ start: (body) => body.enqueue(Buffer.from('{"keys":[')) })),
+};
+const stuckAt = Object.keys(stuck) as (keyof typeof stuck)[];
+
 describe('Supabase’s signing keys', () => {
   let server: http.Server;
   let reply: 'keys' | 'error' | 'nothing';
@@ -52,6 +60,7 @@ describe('Supabase’s signing keys', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -138,5 +147,51 @@ describe('Supabase’s signing keys', () => {
     reply = 'error';
     later(61 * MINUTE);
     await expect(verify(token)).rejects.toBeInstanceOf(KeysUnavailableError);
+  });
+
+  describe('when a download gets stuck', () => {
+    // The time limit is faked too here, so nothing has to wait for it.
+    beforeEach(() => {
+      // Asking for more while the date is already faked is ignored, so start over.
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    });
+
+    it.each(stuckAt)(
+      'gives up on it, and downloads them again for the next sign-in (%s)',
+      async (at) => {
+        const key = await signingKey('k1');
+        published = [key.jwk];
+        const token = await key.signIn();
+
+        vi.stubGlobal('fetch', stuck[at]);
+        let outcome: unknown = 'still waiting';
+        void verify(token).catch((error: unknown) => (outcome = error));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(outcome).toBeInstanceOf(KeysUnavailableError);
+
+        vi.unstubAllGlobals();
+        await expect(verify(token)).resolves.toMatchObject({ id: 'user-1' });
+      },
+    );
+
+    it.each(stuckAt)('isn’t still waiting for it once the old keys run out (%s)', async (at) => {
+      const key = await signingKey('k1');
+      published = [key.jwk];
+      const token = await key.signIn();
+      await verify(token);
+
+      // The renewal gets stuck in the background, where nobody notices.
+      vi.stubGlobal('fetch', stuck[at]);
+      later(11 * MINUTE);
+      await expect(verify(token)).resolves.toMatchObject({ id: 'user-1' });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      vi.unstubAllGlobals();
+      later(60 * MINUTE);
+      let outcome: unknown = 'still waiting';
+      void verify(token).then((user) => (outcome = user));
+      await vi.waitFor(() => expect(outcome).toMatchObject({ id: 'user-1' }));
+    });
   });
 });

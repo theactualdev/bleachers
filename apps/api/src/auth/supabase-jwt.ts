@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
 import {
   createRemoteJWKSet,
+  customFetch,
   errors,
+  type FetchImplementation,
   jwksCache,
   type JWKSCacheInput,
   type JWTPayload,
@@ -50,6 +52,33 @@ const RETRY_AFTER_MS = 30_000;
  * is down nobody can get a new one, so trusting them for longer would only help a withdrawn key.
  */
 const TRUST_FOR_MS = 60 * 60_000;
+/** The longest to wait for a download, from asking for it to the end of the answer. */
+const GIVE_UP_AFTER_MS = 5_000;
+
+/**
+ * Downloads the keys, and stops waiting when the time is up whether or not the download has stopped.
+ * jose's own limit only asks it to stop. One that didn't was left for every later signed-in request
+ * to wait on, and none of them got an answer until the server was restarted.
+ */
+const downloadKeys: FetchImplementation = async (url, options) => {
+  let timer: NodeJS.Timeout | undefined;
+  const timeUp = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new DOMException('The download took too long', 'TimeoutError')),
+      GIVE_UP_AFTER_MS,
+    );
+  });
+  const download = async () => {
+    const response = await fetch(url, options);
+    // Read here, so that an answer that starts and never finishes is under the limit as well.
+    return new Response(await response.text(), { status: response.status });
+  };
+  try {
+    return await Promise.race([download(), timeUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /**
  * Supabase's public signing keys, downloaded on first use. They're renewed in the background, so a
@@ -59,7 +88,12 @@ function supabaseKeys(url: URL): JWTVerifyGetKey {
   const logger = new Logger('SupabaseKeys');
   // jose stamps this with the time of each successful download.
   const cache: JWKSCacheInput = {};
-  const keys = createRemoteJWKSet(url, { cacheMaxAge: TRUST_FOR_MS, [jwksCache]: cache });
+  const keys = createRemoteJWKSet(url, {
+    cacheMaxAge: TRUST_FOR_MS,
+    timeoutDuration: GIVE_UP_AFTER_MS,
+    [customFetch]: downloadKeys,
+    [jwksCache]: cache,
+  });
   let retryAt = 0;
 
   function renewIfDue() {
