@@ -9,6 +9,9 @@ import { type RosterRow, clubApi, registerTeam, send } from './helpers/club-api'
 // The dev server compiles a route on its first visit, which alone has taken 45s on a cold one.
 test.describe.configure({ timeout: 120_000 });
 
+// A request still on its way through a test's own route would otherwise fail the whole run.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 /** Unique per run: a CI retry plays the test again in the same club. */
 const tag = () => Date.now().toString(36).slice(-5);
 

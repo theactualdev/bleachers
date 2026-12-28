@@ -14,6 +14,9 @@ import { goalAt, liveMatch } from './helpers/matches';
 // 45s on a cold server, before the test has done anything.
 test.describe.configure({ timeout: 120_000 });
 
+// A request still on its way through a test's own route would otherwise fail the whole run.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('a scorer renames and recolours a team', async ({ page }) => {
   const { api, team } = await registerTeam('Edit Me FC', [{ name: 'Ade Bello' }]);
 

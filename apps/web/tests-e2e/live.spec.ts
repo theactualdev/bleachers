@@ -10,6 +10,9 @@ import { cutShort, goalAt, liveMatch } from './helpers/matches';
 
 test.describe.configure({ timeout: 120_000 });
 
+// A request still on its way through a test's own route would otherwise fail the whole run.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 interface EventRow {
   id: string;
   voided: boolean;
