@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { storedSession, supabase } from './supabase';
 
 export interface AppSession {
   user: { id: string; email: string; name: string | null; image: string | null };
@@ -33,15 +33,16 @@ export function useSession(): { data: AppSession | null; isPending: boolean } {
 
   useEffect(() => {
     let active = true;
+    const settle = (session: Session | null) => {
+      setData(toAppSession(session ?? storedSession()));
+      setIsPending(false);
+    };
+    // Straight away: with no signal, the library can spend half a minute trying to renew it.
+    if (storedSession()) settle(null);
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!active) return;
-      setData(toAppSession(session));
-      setIsPending(false);
+      if (active) settle(session);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setData(toAppSession(session));
-      setIsPending(false);
-    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => settle(session));
     return () => {
       active = false;
       sub.subscription.unsubscribe();

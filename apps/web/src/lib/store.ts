@@ -12,10 +12,9 @@ interface ConnectivityState {
 }
 
 export const useConnectivity = create<ConnectivityState>((set) => ({
-  online:
-    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
-      ? navigator.onLine
-      : true,
+  // As the page was built, even when it opens with no signal: React needs its first drawing to match.
+  // `Providers` puts it right straight after.
+  online: true,
   pending: 0,
   syncing: false,
   setOnline: (online) => set({ online }),

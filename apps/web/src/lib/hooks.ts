@@ -29,6 +29,7 @@ import type {
 import type { SportConfig } from '@bleachers/sport-engine';
 import { apiDelete, apiGet, apiPatch, apiPost, API_URL, ApiError, isMatchGone } from './api';
 import { supabase } from './supabase';
+import { useKeep } from './offline/kept';
 import { useActiveOrgId, useOrgStore } from './org-store';
 import type { PlayerTeam } from './player-search';
 import { isInPlay } from './match-clock';
@@ -54,7 +55,9 @@ export function useMe() {
     queryKey: ['me'],
     queryFn: async () => {
       const me = await apiGet<Me>('/api/me');
-      setMemberships(me.memberships);
+      // One that lands just after signing out must not put the club back on the phone.
+      const { data } = await supabase.auth.getSession();
+      if (data.session) setMemberships(me.memberships);
       return me;
     },
   });
@@ -106,11 +109,13 @@ export function useUploadImage() {
 // ── Players ──────────────────────────────────────────────────────────────────
 export const usePlayers = () => {
   const orgId = useActiveOrgId();
-  return useQuery({
+  const query = useQuery({
     queryKey: ['players', orgId],
     queryFn: () => apiGet<Player[]>('/api/players'),
     enabled: !!orgId,
   });
+  useKeep(['players', orgId], query.data, query.dataUpdatedAt);
+  return query;
 };
 
 export const usePlayerCareer = (id: string) => {
@@ -355,7 +360,7 @@ export const usePlayerMatches = (playerId: string) => {
 // ── Matches ──────────────────────────────────────────────────────────────────
 export const useMatches = () => {
   const orgId = useActiveOrgId();
-  return useQuery({
+  const query = useQuery({
     queryKey: ['matches', orgId],
     queryFn: () => apiGet<MatchWithTeams[]>('/api/matches'),
     enabled: !!orgId,
@@ -369,6 +374,8 @@ export const useMatches = () => {
     // unfocused, so an idle viewer costs nothing.
     refetchInterval: 15_000,
   });
+  useKeep(['matches', orgId], query.data, query.dataUpdatedAt);
+  return query;
 };
 
 /** Keeps a list's scores moving while one of its matches is being played. */

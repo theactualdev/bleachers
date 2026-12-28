@@ -7,6 +7,7 @@ import type { ClockActionRequest } from '@bleachers/types';
 import { isMatchGone } from './api';
 import { useMatch } from './hooks';
 import { timingOf, withQueuedClock, type QueuedClockAction } from './match-clock';
+import { useKeep } from './offline/kept';
 import { enqueueClock, flushQueue, queuedClockForMatch, queueSize } from './offline/queue';
 import { useActiveOrgId } from './org-store';
 import { useConnectivity } from './store';
@@ -57,11 +58,16 @@ export function useLiveMatch(id: string, opts?: { refetchMs?: number }) {
     );
   }, [query.dataUpdatedAt]);
 
-  const data = useMemo(() => {
+  // The server's match, with the changes it has taken since this copy of it was fetched.
+  const taken = useMemo(() => {
     if (!query.data) return undefined;
     const holding = settled.filter((e) => e.at >= query.dataUpdatedAt).map((e) => e.action);
-    return withQueuedClock(query.data, [...holding, ...queued]);
-  }, [query.data, query.dataUpdatedAt, settled, queued]);
+    return withQueuedClock(query.data, holding);
+  }, [query.data, query.dataUpdatedAt, settled]);
+  // Without the changes still queued: those are on the phone already, and go back on top.
+  useKeep(['match', orgId, id], taken, query.dataUpdatedAt);
+
+  const data = useMemo(() => taken && withQueuedClock(taken, queued), [taken, queued]);
 
   const dataRef = useRef(data);
   useEffect(() => {

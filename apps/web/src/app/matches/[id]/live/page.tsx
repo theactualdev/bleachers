@@ -3,6 +3,7 @@
 import { use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Flag, Pause, Play, RotateCcw, Timer, XCircle } from 'lucide-react';
 import type { ChainPrompt, SportConfig, TimelineLine } from '@bleachers/sport-engine';
 import {
@@ -19,6 +20,7 @@ import { usePlayers } from '@/lib/hooks';
 import { useLiveMatch, type ClockChange } from '@/lib/live-match';
 import { clockCaption, isHalfTime, isInPlay, minuteOf } from '@/lib/match-clock';
 import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-summary';
+import { keepPages } from '@/lib/offline/pages';
 import { useActiveRole, useCanDeleteMatch } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
 import { useNow } from '@/lib/use-now';
@@ -70,6 +72,16 @@ function LiveScoring({ id }: { id: string }) {
   const canScore = canRecordInteractive(status) && canEdit;
   // Null until the caller's memberships load; no notice for a scorer meanwhile.
   const viewing = role === 'VIEWER';
+
+  // So the app can start again here with no signal, straight to this page or from its icon. A query
+  // because one that can't get through waits for signal and tries again.
+  useQuery({
+    queryKey: ['pages-kept', id],
+    queryFn: () => keepPages(['/', `/matches/${id}/live`]),
+    enabled: !!match && status !== 'COMPLETED' && status !== 'ABANDONED',
+    staleTime: Infinity,
+    retry: true,
+  });
 
   /**
    * The clock is derived, never counted: elapsed time is re-computed each second from the

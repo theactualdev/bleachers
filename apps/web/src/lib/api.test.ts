@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
-vi.mock('./supabase', () => ({ supabase: { auth: { getSession } } }));
+const { getSession, storedSession } = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  storedSession: vi.fn(() => null as object | null),
+}));
+vi.mock('./supabase', () => ({ supabase: { auth: { getSession } }, storedSession }));
 
 const { setMockOrgId, getMockOrgId } = vi.hoisted(() => {
   let mockOrgId: string | null = null;
@@ -100,6 +103,16 @@ describe('api() when it doesn’t work', () => {
     expect(error.message).toBe('Couldn’t reach Bleachers. Check your signal and try again.');
     // Not an answer, so nothing waiting to be sent takes it for a no.
     expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it('says it when a sign-in that ran out can’t be renewed, rather than asking without one', async () => {
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    storedSession.mockReturnValueOnce({ refresh_token: 'still-here' });
+    expect((await failure()).message).toBe(
+      'Couldn’t reach Bleachers. Check your signal and try again.',
+    );
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it('says the same when the signal goes halfway through the answer', async () => {

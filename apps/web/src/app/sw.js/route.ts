@@ -23,6 +23,15 @@ const source = /* js */ `
 
 const CACHE = 'bleachers-shell-${BUILD_ID}';
 const SHELL = ['/', '/offline'];
+// The match being scored, with every file its page needs. The app fills this one itself (see
+// lib/offline/pages.ts), so an update leaves it alone: it may be all a phone with no signal has.
+const MATCH = 'bleachers-match';
+// How long to wait on a poor signal before opening the page this phone already has.
+const PATIENCE_MS = 4000;
+
+// The match's own copy first: only that one is sure to have all its files here too.
+const onThisPhone = (request) =>
+  caches.match(request, { cacheName: MATCH }).then((page) => page || caches.match(request));
 
 self.addEventListener('install', (event) => {
   // Deliberately no skipWaiting(): a new worker activating mid-session would
@@ -35,7 +44,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== MATCH).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -50,19 +59,26 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for navigations so users get fresh pages, falling back to the cached shell.
   if (request.mode === 'navigate') {
+    const fresh = fetch(request).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((cache) => cache.put(request, copy));
+      }
+      return res;
+    });
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-          return res;
-        })
-        .catch(() => caches.match(request).then((r) => r || caches.match('/'))),
+      onThisPhone(request).then((kept) => {
+        if (!kept) return fresh.catch(() => caches.match('/'));
+        const waited = new Promise((resolve) => setTimeout(resolve, PATIENCE_MS, kept));
+        return Promise.race([fresh.catch(() => kept), waited]);
+      }),
     );
     return;
   }
 
-  // Cache-first for static assets.
+  // Cache-first for static assets: their names change with what's in them. A page asked for any
+  // other way (the app fetching one to keep) has to be the current one.
+  if (SHELL.includes(url.pathname) || url.pathname.startsWith('/matches/')) return;
   event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
 });
 `.trimStart();

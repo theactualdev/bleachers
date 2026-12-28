@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from '@/lib/auth-client';
+import { ApiError } from '@/lib/api';
 import { useMe } from '@/lib/hooks';
 import { useActiveOrgId } from '@/lib/org-store';
 import { Logo } from '@/components/ui/logo';
@@ -53,7 +54,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (isPending) return <Loading label="Getting things ready…" />;
   if (!data) return null;
 
-  if (meFailed) {
+  // Hearing nothing back is no reason to take a match away from the person scoring it, as long as
+  // the phone knows their club from last time. Being turned away is.
+  const turnedAway = meError instanceof ApiError && [401, 403].includes(meError.status);
+  if (meFailed && (turnedAway || !activeOrgId)) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
         <QueryErrorState what="your account" error={meError} onRetry={() => refetch()} />

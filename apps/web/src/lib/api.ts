@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { storedSession, supabase } from './supabase';
 import { API_URL } from './api-url';
 import { useOrgStore } from './org-store';
 
@@ -71,6 +71,9 @@ export const publicGet = <T>(path: string) => request<T>(path, { cache: 'no-stor
  */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
+  // Signed in, but it has run out and couldn't be renewed. Asked without it, the API would say
+  // "sign in", when all that's missing is signal.
+  if (!data.session && storedSession()) throw new NoAnswerError();
   const token = data.session?.access_token;
   const activeOrgId = useOrgStore.getState().activeOrgId;
 

@@ -83,10 +83,11 @@ jobs:
       - run: pnpm --filter @bleachers/sport-engine build
       - run: pnpm --filter @bleachers/api prisma:generate
       - run: pnpm --filter @bleachers/api build
+      - run: pnpm --filter @bleachers/web build
       - run: pnpm db:seed
 
       # Start the API in the background and wait for /health before running Playwright
-      # (Playwright starts the web dev server itself via its webServer config).
+      # (Playwright starts the built web app itself via its webServer config).
       - name: Start API
         run: |
           node apps/api/dist/main.js &

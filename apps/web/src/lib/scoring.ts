@@ -12,6 +12,7 @@ import type {
 import { getSportConfig, reduceMatch, withFollowUps } from '@bleachers/sport-engine';
 import type { Sport } from '@bleachers/types';
 import { isMatchGone } from './api';
+import { keep } from './offline/kept';
 import {
   enqueueEvent,
   enqueueVoid,
@@ -59,7 +60,11 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
   const qc = useQueryClient();
   const orgId = useActiveOrgId();
   const { pending, setPending } = useConnectivity();
-  const { data: serverEvents, error: eventsError } = useMatchEvents(matchId);
+  const {
+    data: serverEvents,
+    error: eventsError,
+    dataUpdatedAt: eventsAt,
+  } = useMatchEvents(matchId);
   const [overlay, setOverlay] = useState<Record<string, MatchEvent>>({});
   // Removals of synced events the server hasn't settled yet: queued (no signal) or in flight.
   const [localVoids, setLocalVoids] = useState<ReadonlySet<string>>(() => new Set());
@@ -132,6 +137,27 @@ export function useLiveScoring(matchId: string, sport: Sport, tier: StatTier) {
 
   // Until the server's events are in, an empty timeline doesn't mean nothing was recorded.
   const loaded = serverEvents !== undefined;
+
+  // Kept on the phone with what it has sent, whether or not the list came back since: gone after a
+  // reload, a goal the server has would be scored again. The ones still queued are kept there.
+  useEffect(() => {
+    if (!loaded) return;
+    let latest = true;
+    void queuedForMatch(matchId)
+      .then((queued) => {
+        const waiting = new Set(queued.map((q) => q.id));
+        if (latest)
+          return keep(
+            eventsKey,
+            events.filter((e) => !waiting.has(e.id)),
+            eventsAt,
+          );
+      })
+      .catch(() => {});
+    return () => {
+      latest = false;
+    };
+  }, [loaded, events, eventsAt, eventsKey, matchId, pending]);
 
   // Going back to a list shows the score from here at once, not the one it loaded before kick-off.
   // Still marked out of date, so it's fetched again too: the clock may have moved as well.

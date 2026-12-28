@@ -6,9 +6,9 @@ import { defineConfig, devices } from '@playwright/test';
  * @bleachers/api dev`). The public-match and auth specs need no signed-in session. `wizard.spec.ts`
  * runs authenticated: the `setup` project (`tests-e2e/setup/auth.setup.ts`) creates a fresh
  * Supabase user via the admin API and writes its session into a storageState file that only the
- * `wizard` project consumes; the `editing` project's specs (`editing`, `live`, `pages`, `settings`,
- * `sharing`, `teams`) get a second fresh user the same way, plus a third that specs invite into
- * other clubs, and a fourth who owns the settings spec's clubs.
+ * `wizard` project consumes; the `editing` project's specs (`editing`, `live`, `offline`, `pages`,
+ * `settings`, `sharing`, `teams`) get a second fresh user the same way, plus a third that specs
+ * invite into other clubs, and a fourth who owns the settings spec's clubs.
  * `globalTeardown` deletes all four again once the run finishes.
  */
 export default defineConfig({
@@ -29,7 +29,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: /(wizard|editing|live|pages|settings|sharing|teams)\.spec\.ts/,
+      testIgnore: /(wizard|editing|live|offline|pages|settings|sharing|teams)\.spec\.ts/,
     },
     {
       name: 'wizard',
@@ -42,11 +42,13 @@ export default defineConfig({
       name: 'editing',
       use: { ...devices['Desktop Chrome'], storageState: './tests-e2e/.auth/editor.json' },
       dependencies: ['setup'],
-      testMatch: /(editing|live|pages|settings|sharing|teams)\.spec\.ts/,
+      testMatch: /(editing|live|offline|pages|settings|sharing|teams)\.spec\.ts/,
     },
   ],
   webServer: {
-    command: 'pnpm dev',
+    // CI tests the built app, which is what people get. The offline specs only work there: in dev
+    // no page is kept on the phone, or it would go on showing yesterday's code.
+    command: process.env.CI ? 'pnpm start' : 'pnpm dev',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
