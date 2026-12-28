@@ -401,8 +401,22 @@ export function useCreateMatch() {
   const qc = useQueryClient();
   const orgId = useActiveOrgId();
   return useMutation({
+    // Fails at once with no signal. Left paused, the match would kick off by itself on reconnecting.
+    networkMode: 'always',
     mutationFn: (input: CreateMatchInput) => apiPost<MatchDetail>('/api/matches', input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['matches', orgId] }),
+    onSuccess: (match) => {
+      // The answer is the whole match, so its page and the home page can both show it already.
+      qc.setQueryData<MatchDetail>(['match', orgId, match.id], match);
+      qc.setQueryData<MatchWithTeams[]>(['matches', orgId], (old) =>
+        old
+          ? [match, ...old.filter((m) => m.id !== match.id)].sort((a, b) =>
+              b.scheduledAt.localeCompare(a.scheduledAt),
+            )
+          : old,
+      );
+      // Not returned: waited for, it would keep the scorer from the match until every list was in.
+      void qc.invalidateQueries({ queryKey: ['matches', orgId] });
+    },
   });
 }
 

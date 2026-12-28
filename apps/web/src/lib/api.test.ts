@@ -16,7 +16,7 @@ vi.mock('./org-store', () => ({
   useOrgStore: { getState: () => ({ activeOrgId: getMockOrgId() }) },
 }));
 
-import { apiGet } from './api';
+import { ApiError, apiGet } from './api';
 
 describe('api() bearer token', () => {
   beforeEach(() => {
@@ -57,5 +57,61 @@ describe('api() bearer token', () => {
     await apiGet('/api/me');
     const [, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect((init.headers as Record<string, string>)['X-Organization-Id']).toBeUndefined();
+  });
+});
+
+describe('api() when it doesn’t work', () => {
+  const answer = (status: number, body: unknown) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(body), { status })),
+    );
+  const failure = () => apiGet<Error>('/api/matches').catch((error: Error) => error);
+
+  beforeEach(() => {
+    getSession.mockResolvedValue({ data: { session: null } });
+  });
+
+  it.each([
+    ['the API broke', 500, { statusCode: 500, message: 'Internal server error' }],
+    ['the host can’t reach it', 502, { code: 502, message: 'Application failed to respond' }],
+    ['the host says it’s busy', 503, { code: 503, message: 'upstream connect error' }],
+  ])('says it’s our fault, in plain words: %s', async (_what, status, body) => {
+    answer(status, body);
+    const error = await failure();
+    expect(error).toMatchObject({
+      status,
+      message: 'Something went wrong on our side. Try again in a moment.',
+    });
+    expect(error).toBeInstanceOf(ApiError);
+  });
+
+  it.each([
+    [400, { statusCode: 400, message: 'Both teams must exist' }],
+    [503, { statusCode: 503, message: 'We couldn’t check your sign-in just now.' }],
+  ])('passes on what the API wrote for people to read (%s)', async (status, body) => {
+    answer(status, body);
+    expect((await failure()).message).toBe(body.message);
+  });
+
+  it('says to check the signal when no answer came', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const error = await failure();
+    expect(error.message).toBe('Couldn’t reach Bleachers. Check your signal and try again.');
+    // Not an answer, so nothing waiting to be sent takes it for a no.
+    expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it('says the same when the signal goes halfway through the answer', async () => {
+    const cutOff = new ReadableStream({
+      start: (body) => body.error(new TypeError('network error')),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(cutOff, { status: 200 })),
+    );
+    expect((await failure()).message).toBe(
+      'Couldn’t reach Bleachers. Check your signal and try again.',
+    );
   });
 });

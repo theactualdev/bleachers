@@ -7,13 +7,15 @@ import { Button } from '@/components/ui/button';
 export function QueryErrorState({
   what,
   error,
+  reason = error instanceof Error ? error.message : undefined,
   onRetry,
 }: {
   what: string;
   error?: unknown;
+  /** Said instead of the error's own message. */
+  reason?: string;
   onRetry: () => void;
 }) {
-  const reason = error instanceof Error && error.message ? error.message : null;
   return (
     <div className="glass rim relative overflow-hidden rounded-xl px-6 py-10 text-center">
       <p className="font-display text-ink-1 text-2xl font-bold tracking-tight">

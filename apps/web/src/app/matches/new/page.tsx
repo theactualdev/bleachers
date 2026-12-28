@@ -16,7 +16,6 @@ import { kickoffFromInputs } from '@/lib/kickoff';
 import { suggestedHalfLengthMs } from '@/lib/match-clock';
 import { byShirtNumber } from '@/lib/roster';
 import { useSettled } from '@/lib/use-settled';
-import { ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton, Spinner } from '@/components/ui/misc';
@@ -92,7 +91,7 @@ function CreateMatchFlow() {
   // What was last asked for, and the id it went with.
   const request = useRef({ body: '', id: '' });
 
-  async function start(startNow: boolean) {
+  function start(startNow: boolean) {
     const input = {
       sport: SPORT,
       homeTeamId,
@@ -111,9 +110,18 @@ function CreateMatchFlow() {
     // back the match it already made. Anything changed since makes it a new one.
     const body = JSON.stringify(input);
     if (request.current.body !== body) request.current = { body, id: uuid() };
-    const match = await create.mutateAsync({ id: request.current.id, ...input });
-    router.replace(startNow ? `/matches/${match.id}/live` : `/`);
+    create.mutate(
+      { id: request.current.id, ...input },
+      { onSuccess: (match) => router.replace(startNow ? `/matches/${match.id}/live` : `/`) },
+    );
   }
+
+  // By the button that was pressed: on a phone, the other one can be off the screen.
+  const problem = create.isError && (
+    <p role="alert" className="text-negative text-sm">
+      {create.error.message}
+    </p>
+  );
 
   return (
     <>
@@ -237,14 +245,8 @@ function CreateMatchFlow() {
                 />
               </div>
             </div>
-            {create.isError && (
-              <p className="text-negative text-sm">
-                {create.error instanceof ApiError
-                  ? create.error.message
-                  : 'Could not create this match — try again'}
-              </p>
-            )}
             <div className="grid grid-cols-1 gap-2 pt-2">
+              {create.variables?.startNow && problem}
               <Button size="lg" disabled={starting} onClick={() => start(true)}>
                 {starting ? <Spinner /> : <Play className="h-5 w-5" />} Start match now
               </Button>
@@ -264,6 +266,7 @@ function CreateMatchFlow() {
                 onDate={setKickoffDate}
                 onTime={setKickoffTime}
               />
+              {!create.variables?.startNow && problem}
               <Button
                 size="lg"
                 variant="outline"

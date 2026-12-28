@@ -366,6 +366,8 @@ async function readyToStart(page: Page, name: string) {
   return { startNow: page.getByRole('button', { name: 'Start match now' }), made };
 }
 
+const noSignal = 'Couldn’t reach Bleachers. Check your signal and try again.';
+
 test('pressing Start again after the answer was lost opens the same match', async ({ page }) => {
   const { startNow, made } = await readyToStart(page, 'Lost');
   let lost = false;
@@ -377,13 +379,83 @@ test('pressing Start again after the answer was lost opens the same match', asyn
   });
 
   await startNow.click();
-  await expect(page.getByText('Could not create this match — try again')).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(page.getByText(noSignal)).toBeVisible({ timeout: 30_000 });
   const [first] = await made();
 
   await startNow.click();
   await expect(page).toHaveURL(new RegExp(`/matches/${first!.id}/live$`), { timeout: 60_000 });
+  expect(await made()).toHaveLength(1);
+});
+
+test('Start opens the match without waiting for anything else to load', async ({ page }) => {
+  const { startNow } = await readyToStart(page, 'Prompt');
+  // From here on the phone gets one answer, about the match it made. The rest never arrive.
+  await page.route(/\/api\/matches(\/[^/]+)?$/, (route) =>
+    route.request().method() === 'POST' ? route.fallback() : undefined,
+  );
+
+  await startNow.click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+\/live$/, { timeout: 60_000 });
+  await expect(page.getByText(/^Prompt Home/).first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Team event' }).first()).toBeVisible();
+});
+
+test('a match saved for later is on the home page at once', async ({ page }) => {
+  const { made } = await readyToStart(page, 'Saved');
+  await page.getByLabel('Date').fill('2027-01-09');
+  await page.getByLabel('Kick-off time').fill('10:30');
+  // The list, asked for again, never arrives.
+  await page.route(/\/api\/matches$/, (route) =>
+    route.request().method() === 'POST' ? route.fallback() : undefined,
+  );
+
+  await page.getByRole('button', { name: 'Save for later' }).click();
+  await expect(page).toHaveURL(/localhost:3000\/$/, { timeout: 60_000 });
+  const card = page.getByRole('link').filter({ hasText: /Saved Home/ });
+  await expect(card).toHaveCount(1, { timeout: 10_000 });
+  await expect(card).toContainText('Sat 9 Jan, 10:30');
+  expect(await made()).toHaveLength(1);
+});
+
+test('a match that couldn’t be made says why, where it can be seen, and can be tried again', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const { startNow, made } = await readyToStart(page, 'Refused');
+  await page.getByLabel('Date').fill('2027-01-09');
+  await page.getByLabel('Kick-off time').fill('10:30');
+  const create = /\/api\/matches$/;
+  await page.route(create, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({
+          status: 500,
+          headers: { 'access-control-allow-origin': '*' },
+          json: { statusCode: 500, message: 'Internal server error' },
+        })
+      : route.fallback(),
+  );
+  for (const button of [startNow, page.getByRole('button', { name: 'Save for later' })]) {
+    await button.click();
+    await expect(
+      page.getByText('Something went wrong on our side. Try again in a moment.'),
+    ).toBeInViewport({ timeout: 30_000 });
+    await expect(page.getByText('Internal server error')).toHaveCount(0);
+    await expect(button).toBeEnabled();
+  }
+  await page.unroute(create);
+
+  // With no signal it says so at once. Left waiting, it would start by itself on reconnecting,
+  // however long that took.
+  await context.setOffline(true);
+  await startNow.click();
+  await expect(page.getByText(noSignal)).toBeInViewport({ timeout: 10_000 });
+  await context.setOffline(false);
+  await page.waitForTimeout(1_500);
+  expect(await made()).toHaveLength(0);
+
+  await startNow.click();
+  await expect(page).toHaveURL(/\/matches\/[^/]+\/live$/, { timeout: 60_000 });
   expect(await made()).toHaveLength(1);
 });
 

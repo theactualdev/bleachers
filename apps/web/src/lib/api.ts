@@ -15,6 +15,27 @@ export class ApiError extends Error {
   }
 }
 
+/** Nothing came back at all. What the browser calls that ("Failed to fetch") helps nobody. */
+export class NoAnswerError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Couldn’t reach Bleachers. Check your signal and try again.', options);
+    this.name = 'NoAnswerError';
+  }
+}
+
+/**
+ * What to say about an answer that wasn't a yes: the API's own words, which it writes for people to
+ * read. Not when something broke, though. Then they're "Internal server error", or the host's.
+ */
+function whatWentWrong(status: number, body: unknown): string {
+  const { message, statusCode } = (body ?? {}) as { message?: string; statusCode?: number };
+  // The API says 503 itself when it can't check a sign-in. The host's own has no `statusCode`.
+  if (status >= 500 && !(status === 503 && statusCode === 503)) {
+    return 'Something went wrong on our side. Try again in a moment.';
+  }
+  return message ?? `Request failed (${status})`;
+}
+
 /**
  * Whether the API said it has no such match: an owner deleted it. It has to be the API's own
  * words. A 404 alone isn't proof: a host whose app is down answers one for every address, and
@@ -24,16 +45,36 @@ export function isMatchGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404 && error.message === 'Match not found';
 }
 
+/** Throws ApiError for an answer that wasn't a yes, and NoAnswerError when none came. */
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const noAnswer = (cause: unknown) => {
+    throw new NoAnswerError({ cause });
+  };
+  const res = await fetch(`${API_URL}${path}`, init).catch(noAnswer);
+
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => undefined);
+    throw new ApiError(res.status, whatWentWrong(res.status, body), body);
+  }
+
+  if (res.status === 204) return undefined as T;
+  const text = await res.text().catch(noAnswer);
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** For the pages anyone with the link can open: says nothing about who's asking. */
+export const publicGet = <T>(path: string) => request<T>(path, { cache: 'no-store' });
+
 /**
- * Thin fetch wrapper. Attaches the Supabase access token as a Bearer header and JSON.
- * Throws ApiError on non-2xx so TanStack Query can surface errors uniformly.
+ * Thin fetch wrapper. Attaches the Supabase access token as a Bearer header and JSON, and throws
+ * as above, so TanStack Query can surface errors uniformly.
  */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   const activeOrgId = useOrgStore.getState().activeOrgId;
 
-  const res = await fetch(`${API_URL}${path}`, {
+  return request<T>(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -42,21 +83,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...(init.headers ?? {}),
     },
   });
-
-  if (!res.ok) {
-    let body: unknown;
-    try {
-      body = await res.json();
-    } catch {
-      body = await res.text().catch(() => undefined);
-    }
-    const message = (body as { message?: string })?.message ?? `Request failed (${res.status})`;
-    throw new ApiError(res.status, message, body);
-  }
-
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const apiGet = <T>(path: string) => api<T>(path);

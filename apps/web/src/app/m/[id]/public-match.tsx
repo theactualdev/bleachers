@@ -9,6 +9,8 @@ import { KickoffTime } from '@/components/kickoff-time';
 import { MatchTimeline } from '@/components/match-timeline';
 import { TeamMark } from '@/components/public-match-row';
 import { PeriodScores, StatComparison } from '@/components/stat-comparison';
+import { QueryErrorState } from '@/components/ui/query-error';
+import { ApiError, isMatchGone, publicGet } from '@/lib/api';
 import { API_URL } from '@/lib/api-url';
 import { clockCaption, isHalfTime, isInPlay, minuteOf } from '@/lib/match-clock';
 import { useNow } from '@/lib/use-now';
@@ -47,15 +49,25 @@ interface PublicMatch {
   stats: MatchStats;
 }
 
+/**
+ * The match, or null when the API says the link leads to none. Anything else is a failure, thrown
+ * so that a score already on screen stays there.
+ */
+async function getPublicMatch(id: string): Promise<PublicMatch | null> {
+  try {
+    return await publicGet<PublicMatch>(`/api/public/matches/${id}`);
+  } catch (error) {
+    // 400 is a link with part of it missing.
+    if (isMatchGone(error) || (error instanceof ApiError && error.status === 400)) return null;
+    throw error;
+  }
+}
+
 /** The public match page's body: fetched in the browser and refreshed while the match runs. */
 export function PublicMatchView({ id }: { id: string }) {
-  const { data, isLoading } = useQuery({
+  const { data, errorUpdateCount, fetchStatus, refetch } = useQuery({
     queryKey: ['public-match', id],
-    queryFn: async (): Promise<PublicMatch | null> => {
-      const res = await fetch(`${API_URL}/api/public/matches/${id}`, { cache: 'no-store' });
-      if (!res.ok) return null;
-      return res.json();
-    },
+    queryFn: () => getPublicMatch(id),
     // The whole point of this page: a shared link that moves on its own.
     //
     // Gated on "not finished", NOT on isInPlay: a viewer who opens the link
@@ -65,6 +77,7 @@ export function PublicMatchView({ id }: { id: string }) {
     // update. COMPLETED and ABANDONED are terminal in the clock engine, so
     // stopping there is safe and keeps finished matches from polling forever.
     refetchInterval: (q) => {
+      if (q.state.data === null) return false;
       const status = q.state.data?.match.status;
       if (!status) return 10_000;
       return status === 'COMPLETED' || status === 'ABANDONED' ? false : 10_000;
@@ -72,9 +85,22 @@ export function PublicMatchView({ id }: { id: string }) {
   });
   const now = useNow(data?.match.status === 'LIVE');
 
-  if (isLoading) return <div className="text-ink-3 p-8 text-center text-sm">Loading match…</div>;
-  if (!data)
+  if (data === null)
     return <div className="text-ink-3 p-8 text-center text-sm">This match could not be found.</div>;
+  if (!data) {
+    // Once it has failed, later tries don't bring "Loading" back: it would blink every ten seconds.
+    if (errorUpdateCount === 0 && fetchStatus !== 'paused')
+      return <div className="text-ink-3 p-8 text-center text-sm">Loading match…</div>;
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-5">
+        <QueryErrorState
+          what="this match"
+          reason="Check your signal. We’ll keep trying, so it’ll appear here by itself."
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
 
   const { match, homeTeam, awayTeam, playerNames, stats } = data;
   const config = getSportConfig(match.sport);
