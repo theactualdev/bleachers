@@ -1,4 +1,4 @@
-import { type Locator, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 import { VIEWER_STATE, clubApi, registerTeam, send } from './helpers/club-api';
 import { cutShort, goalAt, liveMatch } from './helpers/matches';
 
@@ -16,6 +16,28 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 interface EventRow {
   id: string;
   voided: boolean;
+}
+
+/** Stands in for the phone's own say over its screen: how many things are holding it on. */
+async function watchScreen(page: Page) {
+  await page.addInitScript(() => {
+    let held = 0;
+    Object.assign(window, { screenHeld: () => held });
+    const request = async () => {
+      held += 1;
+      const lock = {
+        released: false,
+        release: async () => {
+          if (!lock.released) held -= 1;
+          lock.released = true;
+        },
+      };
+      return lock;
+    };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  });
+  return () =>
+    page.evaluate(() => (window as unknown as { screenHeld: () => number }).screenHeld());
 }
 
 test('a goal removed with no signal is removed on the server once back online', async ({
@@ -87,6 +109,7 @@ test('a club viewer can follow a live match but not change it', async ({ browser
     );
   }, api.orgId);
   const page = await context.newPage();
+  const held = await watchScreen(page);
 
   await page.goto(`/matches/${matchId}`);
   await page.getByRole('link', { name: 'Follow live' }).click({ timeout: 30_000 });
@@ -96,7 +119,37 @@ test('a club viewer can follow a live match but not change it', async ({ browser
   await expect(page.getByRole('button', { name: /^Remove Goal/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Team event' }).first()).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Pause match' })).toBeDisabled();
+  expect(await held()).toBe(0);
   await context.close();
+});
+
+test('the screen stays on while the match is being played, and not otherwise', async ({ page }) => {
+  const { matchId } = await liveMatch();
+  const held = await watchScreen(page);
+  await page.goto(`/matches/${matchId}/live`);
+  await expect(page.getByRole('status', { name: 'Score 0–0' })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(held).toBe(1);
+
+  // A stoppage is still the match: the scorer is waiting to start the clock again.
+  await page.getByRole('button', { name: 'Pause match' }).click();
+  await expect(page.getByRole('button', { name: 'Resume match' })).toBeVisible();
+  expect(await held()).toBe(1);
+
+  // Labelled two-taps: drive both taps as one retried unit (see wizard.spec).
+  const twice = (first: string, then: string) =>
+    expect(async () => {
+      await page.getByRole('button', { name: first, exact: true }).click({ timeout: 2_000 });
+      await page.getByRole('button', { name: then }).click({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+  await twice('Half time', 'Confirm half time');
+  await expect.poll(held).toBe(0);
+
+  await page.getByRole('button', { name: 'Kick off the second half' }).click();
+  await expect.poll(held).toBe(1);
+
+  await twice('Full time', 'Confirm FT');
+  await page.waitForURL(`**/matches/${matchId}`, { timeout: 30_000 });
+  expect(await held()).toBe(0);
 });
 
 interface MatchRow {

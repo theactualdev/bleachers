@@ -23,6 +23,7 @@ import { matchHeadline, matchShareText, type MatchSummary } from '@/lib/match-su
 import { keepPages } from '@/lib/offline/pages';
 import { useActiveRole, useCanDeleteMatch } from '@/lib/org-store';
 import { canEditAs } from '@/lib/roles';
+import { useScreenOn } from '@/lib/screen-on';
 import { useNow } from '@/lib/use-now';
 import { newestFirst, useLiveScoring } from '@/lib/scoring';
 import { Scoreboard } from '@/components/scoring/scoreboard';
@@ -72,6 +73,10 @@ function LiveScoring({ id }: { id: string }) {
   const canScore = canRecordInteractive(status) && canEdit;
   // Null until the caller's memberships load; no notice for a scorer meanwhile.
   const viewing = role === 'VIEWER';
+
+  // Through a stoppage too, but not half time: the phone can sleep until the second half.
+  const deleted = gone || scoring.gone;
+  useScreenOn(canScore && !deleted && !!match && !isHalfTime(match));
 
   // So the app can start again here with no signal, straight to this page or from its icon. A query
   // because one that can't get through waits for signal and tries again.
@@ -137,7 +142,7 @@ function LiveScoring({ id }: { id: string }) {
         photo: photoOf(l.playerId),
       }));
 
-  if (gone || scoring.gone) {
+  if (deleted) {
     return (
       <div className="flex min-h-dvh items-center justify-center px-4">
         <MatchDeleted />
