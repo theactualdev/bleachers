@@ -143,8 +143,15 @@ test('losing signal doesn’t call a good invite dead, and joining opens that cl
   await expect(page.getByText('Couldn’t check this invite')).toBeVisible({ timeout: 30_000 });
   // Nor does a server that's down and answers for everything.
   await page.unroute(preview);
-  await page.route(preview, (r) => r.fulfill({ status: 404, json: { message: 'Not found' } }));
+  let asked = 0;
+  await page.route(preview, (r) => {
+    asked += 1;
+    return r.fulfill({ status: 404, json: { message: 'Not found' } });
+  });
   await page.getByRole('button', { name: 'Try again' }).click();
+  // The page asks twice before it gives up. Until it has, the message can still be the last try's,
+  // and its second go would find the real server below and load the invite by itself.
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(2);
   await expect(page.getByText('Couldn’t check this invite')).toBeVisible();
 
   await page.unroute(preview);
